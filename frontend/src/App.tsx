@@ -147,7 +147,7 @@ export function App({source='', sample=false, provider, onApprove}:{
   return (
     <div className="clarifier dark">
       {analysis&&<div className="clarifier-actions">
-        <span className="readiness">Readiness {analysis.readiness_score}/100</span>
+        <span key={analysis.readiness_score} className="readiness">Readiness {analysis.readiness_score}/100</span>
         <button className="primary" onClick={()=>onApprove?.(JSON.stringify({
           brief:analysis.brief.filter(item=>!item.is_tbc).map(({label,content})=>({label,content})),
           deliverables:analysis.checklist.filter(item=>analysis.requirements.some(req=>req.id===item.requirement_id&&req.status==='confirmed')),

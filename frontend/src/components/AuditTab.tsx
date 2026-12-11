@@ -102,13 +102,13 @@ export function AuditTab({
         const Icon = meta.icon;
 
         return (
-          <div key={status} className="space-y-2.5">
-            <div className="flex items-center justify-between">
+          <details open key={status} className="space-y-2.5">
+            <summary className="flex items-center justify-between">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
                 <Icon className="w-3.5 h-3.5" />
                 {meta.label} ({items.length})
               </h3>
-            </div>
+            </summary>
 
             <div className="space-y-2.5">
               {items.map((req) => {
@@ -169,7 +169,7 @@ export function AuditTab({
                 );
               })}
             </div>
-          </div>
+          </details>
         );
       })}
     </div>

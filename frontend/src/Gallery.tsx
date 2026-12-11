@@ -1,4 +1,4 @@
-import {useState} from 'react'
+import {useState,useLayoutEffect,useRef} from 'react'
 
 const templates = [
   ['SaaS Dashboard','SaaS','Dark UI','#a4a7ff','Revenue overview','₹84,620'],
@@ -12,11 +12,29 @@ export function Gallery({onRemix}:{onRemix:(prompt:string)=>void}){
   const [category,setCategory]=useState('All')
   const [query,setQuery]=useState('')
   const [pinned,setPinned]=useState<string[]>(()=>JSON.parse(localStorage.getItem('cf.moodboard')??'[]'))
+  const filters=useRef<HTMLDivElement>(null)
+  useLayoutEffect(()=>{
+    const bar=filters.current
+    if(!bar)return
+    function measure(){
+      const active=bar?.querySelector<HTMLButtonElement>('button[aria-pressed=true]')
+      if(!active||!bar)return
+      bar.style.setProperty('--pill-x',active.offsetLeft+'px')
+      bar.style.setProperty('--pill-y',active.offsetTop+'px')
+      bar.style.setProperty('--pill-width',active.offsetWidth+'px')
+      bar.style.setProperty('--pill-height',active.offsetHeight+'px')
+    }
+    measure()
+    const observer=new ResizeObserver(measure)
+    observer.observe(bar)
+    return ()=>observer.disconnect()
+  },[category])
   const visible=templates.filter(([title,type,vibe])=>(category==='All'||category===type||category===vibe||(category==='Moodboard'&&pinned.includes(title)))&&[title,type,vibe].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   return <div className="discovery">
     <h2>Explore templates</h2>
-    <div className="gallery-filters">{['All','SaaS','E-Commerce','Portfolio','Dark UI','Minimal','Moodboard'].map(label=><button key={label} aria-pressed={category===label} onClick={()=>setCategory(label)}>{label}</button>)}<input aria-label="Search templates" placeholder="Search templates" value={query} onChange={event=>setQuery(event.target.value)}/></div>
-    <div className="masonry">{visible.map(([title,type,vibe,color,headline,detail])=><article key={title}>
+    <div className="gallery-filters" ref={filters}>{['All','SaaS','E-Commerce','Portfolio','Dark UI','Minimal','Moodboard'].map(label=><button key={label} aria-pressed={category===label} onClick={()=>setCategory(label)}>{label}</button>)}<input aria-label="Search templates" placeholder="Search templates" value={query} onChange={event=>setQuery(event.target.value)}/></div>
+    {category==='Moodboard'&&<details key="board" open className="motion-panel"><summary>Pinned templates ({pinned.length})</summary><div className="board-list">{pinned.map(title=><button key={title} onClick={()=>setQuery(title)}>{title}</button>)}</div></details>}
+    <div key={category+query} className="masonry">{visible.map(([title,type,vibe,color,headline,detail],index)=><article key={title} style={{animationDelay:index*35+'ms'}}>
       <div className={'template-preview template-'+templates.findIndex(item=>item[0]===title)} style={{color}}>
         <div className="mini-nav">{type}<span>•••</span></div><strong>{headline}</strong><p>{detail}</p>
         <div className="mini-content" aria-hidden="true">

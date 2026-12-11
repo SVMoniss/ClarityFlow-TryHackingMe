@@ -28,10 +28,25 @@ export function documentFor(f:Files,preview:boolean, entry='index.html', inspect
   const scripts = Object.entries(f).filter(([name])=>name.endsWith('.js'))
   const policy = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'"
   const body = f[entry] ?? ''
-  const template = inspect ? document.createElement('template') : null
+  const template = inspect || body.includes('data-cf-include') ? document.createElement('template') : null
   if(template){
     template.innerHTML=body
-    template.content.querySelectorAll('*').forEach((node,index)=>node.setAttribute('data-cf-element',String(index)))
+    function compose(fragment:DocumentFragment,file:string,ancestors:string[]){
+      const nodes=Array.from(fragment.querySelectorAll('*'))
+      for(const [index,node] of nodes.entries()){
+        if(inspect){
+          node.setAttribute('data-cf-element',String(index))
+          node.setAttribute('data-cf-file',file)
+        }
+        const include=node.getAttribute('data-cf-include')
+        if(!include||!include.endsWith('.html')||!Object.hasOwn(f,include)||ancestors.includes(include)||ancestors.length>=8)continue
+        const part=document.createElement('template')
+        part.innerHTML=f[include]
+        compose(part.content,include,[...ancestors,include])
+        node.replaceChildren(part.content)
+      }
+    }
+    compose(template.content,entry,[entry])
   }
   const monitor = preview ? `<script>
     (() => {
@@ -48,7 +63,7 @@ export function documentFor(f:Files,preview:boolean, entry='index.html', inspect
         event.preventDefault();
         event.stopImmediatePropagation();
         const computed=getComputedStyle(node);
-        parent.postMessage({type:'clarityflow-inspect',index:Number(node.dataset.cfElement),
+        parent.postMessage({type:'clarityflow-inspect',file:node.dataset.cfFile,index:Number(node.dataset.cfElement),
           text:node.children.length?null:node.textContent,color:computed.color,padding:computed.padding},'*');
       },true);
       addEventListener('error', event => {
