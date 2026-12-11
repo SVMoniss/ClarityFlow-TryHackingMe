@@ -2,7 +2,7 @@ export const paths = ['index.html','style.css','app.js'] as const
 export type Path = string
 export type Files = Record<Path,string>
 export const blank:Files = {'index.html':'','style.css':'','app.js':''}
-export const validPath = (path:string) => /^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.(?:html|css|js)$/.test(path) && path.length <= 160
+export const validPath = (path:string) => ['DESIGN.md','README.md'].includes(path) || /^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.(?:html|css|js)$/.test(path) && path.length <= 160
 export type Blueprint = {pages:string[],components:string[],files:string[]}
 export function parseBlueprint(value:unknown):Blueprint {
   if (!value || typeof value !== 'object') throw Error('Invalid blueprint')
@@ -23,14 +23,34 @@ export function applyChanges(files:Files, input:unknown):Files {
   if (Object.keys(next).length > 64 || !next['index.html']?.trim()) throw Error('index.html is empty')
   return next
 }
-export function documentFor(f:Files,preview:boolean, entry='index.html') {
+export function documentFor(f:Files,preview:boolean, entry='index.html', inspect=false) {
   const styles = Object.entries(f).filter(([name])=>name.endsWith('.css')).map(([,source])=>source).join('\n')
   const scripts = Object.entries(f).filter(([name])=>name.endsWith('.js'))
   const policy = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'"
+  const body = f[entry] ?? ''
+  const template = inspect ? document.createElement('template') : null
+  if(template){
+    template.innerHTML=body
+    template.content.querySelectorAll('*').forEach((node,index)=>node.setAttribute('data-cf-element',String(index)))
+  }
   const monitor = preview ? `<script>
     (() => {
       const report = (message, file) => parent.postMessage({type:'clarityflow-preview-error', message:String(message).slice(0,1000), file}, '*');
       const locate = (stack) => String(stack || '').match(/clarityflow-source:([\\w./-]+)/)?.[1];
+      const original = console.error;
+      console.error = (...args) => {
+        original.apply(console,args);
+        report(args.map(String).join(' '),locate(new Error().stack));
+      };
+      if (${inspect}) addEventListener('click',event=>{
+        const node=event.target.closest('[data-cf-element]');
+        if(!node)return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const computed=getComputedStyle(node);
+        parent.postMessage({type:'clarityflow-inspect',index:Number(node.dataset.cfElement),
+          text:node.children.length?null:node.textContent,color:computed.color,padding:computed.padding},'*');
+      },true);
       addEventListener('error', event => {
         if (event.message) report(event.message, locate(event.filename) || locate(event.error?.stack) || document.currentScript?.dataset.file);
       });
@@ -39,6 +59,16 @@ export function documentFor(f:Files,preview:boolean, entry='index.html') {
   </script>` : ''
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'+
     (preview ? '<meta http-equiv="Content-Security-Policy" content="'+policy+'">' : '')+
-    '<title>Generated application</title><style>'+styles.replace(/<\/style/gi,'<\\/style')+'</style>'+monitor+'</head><body>'+(f[entry]??'')+
+    '<title>Generated application</title><style>'+styles.replace(/<\/style/gi,'<\\/style')+'</style>'+monitor+'</head><body>'+ (template?.innerHTML ?? body)+
     scripts.map(([name,source])=>'<script data-file="'+name+'">'+source.replace(/<\/script/gi,'<\\/script')+(preview?'\n//# sourceURL=clarityflow-source:'+name:'')+'</script>').join('')+'</body></html>'
+}
+
+export function designNotes(files:Files){
+  const css=Object.entries(files).filter(([path])=>path.endsWith('.css')).map(([,content])=>content).join('\n')
+  const colors=[...new Set(css.match(/#[0-9a-f]{3,8}\b/gi)??[])].slice(0,16)
+  const fonts=[...new Set(Array.from(css.matchAll(/font-family\s*:\s*([^;}]+)/gi),match=>match[1].trim()))].slice(0,8)
+  const spacing=[...new Set(Array.from(css.matchAll(/(?:padding|margin|gap)\s*:\s*([^;}]+)/gi),match=>match[1].trim()))].slice(0,12)
+  return '# Design system\n\n- Palette: '+(colors.join(', ')||'Inherit existing colors')+
+    '\n- Typography: '+(fonts.join('; ')||'Inherit existing type')+
+    '\n- Spacing: '+(spacing.join('; ')||'Use existing layout spacing')+'\n'
 }

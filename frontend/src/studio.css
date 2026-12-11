@@ -42,3 +42,28 @@
 .readiness{border:1px solid #665090;border-radius:99px;padding:6px 12px;color:#e3cbff}
 .clarifier .answer{display:grid;gap:4px;margin:12px 0}
 .clarifier input,.studio .project-menu input{padding:8px;border-radius:6px}
+
+.studio .landing{min-height:56vh}
+.discovery{max-width:1200px;margin:0 auto 48px}
+.gallery-filters{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;gap:8px;padding:12px 0;background:#0d0f12}
+.gallery-filters button{border-radius:99px}
+.gallery-filters input{padding:6px 12px;border-radius:8px;margin-left:auto}
+.masonry{columns:1;column-gap:16px}
+.masonry article{break-inside:avoid;margin-bottom:16px;border:1px solid #303542;border-radius:14px;overflow:hidden;background:#16191f}
+.template-preview{height:190px;padding:20px;background:linear-gradient(145deg,#22283d,#111520);overflow:hidden}
+.template-preview strong{display:block;font-size:22px;margin:20px 0 4px}
+.mini-nav{display:flex;justify-content:space-between;font-size:12px}
+.mini-content{height:55px;display:flex;align-items:end;gap:6px;margin-top:12px}
+.mini-content i{width:13%;background:currentColor;opacity:.55;border-radius:4px 4px 0 0}
+.template-1{height:242px;background:#422b25}.template-2{height:156px;background:#20342d}.template-3{height:226px;background:#263251}.template-4{height:168px;background:#3b2949}.template-5{height:232px;background:#262345}
+.template-info{padding:14px}.template-info h3{font-weight:650}.template-info small,.template-info p{color:#adb5c6}
+.template-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+@media(min-width:640px){.masonry{columns:2}}
+@media(min-width:1024px){.masonry{columns:3}}
+.studio .provider-dialog{margin:auto;background:#16191f;color:#eff0f5;border:1px solid #383f50;border-radius:14px;padding:22px;width:min(430px,95vw)}
+.provider-dialog::backdrop{background:#0a0c11b8}
+.provider-dialog label,.inspect-form label{display:grid;gap:5px;margin:10px 0}
+.provider-dialog input,.inspect-form input{border-radius:6px;padding:8px}
+.provider-dialog p{margin:12px 0;color:#b1b8c8}
+.mini-content b{flex:1;padding:9px 7px;background:#ffffff15;border:1px solid #ffffff24;border-radius:7px;font-size:11px}
+.mini-content .mini-chat{display:flex;justify-content:space-between;border-radius:20px}

@@ -1,3 +1,4 @@
+import type { Provider } from '../ProviderSettings'
 import { MOCK_CAFE_RESPONSE, SAMPLE_CAFE_REQUEST } from '../data/mockCafeData';
 import type { AnalyzeResponse } from '../types/clarityflow';
 
@@ -10,6 +11,7 @@ const API_BASE_URL =
 export async function analyzeRequest(
   rawText: string,
   useMock: boolean = USE_MOCK,
+  providerSettings?:Provider,
 ): Promise<AnalyzeResponse> {
   if (!rawText.trim()) {
     throw new Error('Please enter or load a client request before analyzing.');
@@ -26,7 +28,7 @@ export async function analyzeRequest(
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ text: rawText }),
+    body: JSON.stringify({ text: rawText, providerSettings }),
   });
 
   if (!response.ok) {

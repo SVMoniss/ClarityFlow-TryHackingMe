@@ -5,12 +5,12 @@ import os
 from urllib.error import HTTPError
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.request import Request, HTTPRedirectHandler, build_opener
 
 ROOT = Path(__file__).resolve().parents[2] / "frontend/dist"
 SYSTEM = """Build a standalone browser application. Return JSON with plan (array of short strings)
 and changes (object mapping safe relative HTML, CSS or JS paths to full source strings).
-With an approved blueprint, return exactly its paths. With an approved brief and no blueprint,
+With an approved blueprint, return exactly its paths. For initial builds without a blueprint include DESIGN.md with palette, typography and spacing rules. With an approved brief and no blueprint,
 generate index.html and supporting nested CSS and JS files implementing only approved scope. index.html is the body containing
 all client-side views. All CSS and classic JS files are included automatically in order; do not reference
 them via link or script tags. Follow-up requests must return only affected files. Preserve unrelated behavior. For repair, return only the file identified by error.file.
@@ -29,17 +29,60 @@ def generate(payload):
     return model_response(payload, BLUEPRINT if payload.get("stage") == "blueprint" else SYSTEM)
 
 
-def model_response(payload, instructions):
-    key = os.environ.get("OPENAI_API_KEY")
-    if not key:
-        raise RuntimeError("Configure OPENAI_API_KEY on the local server")
-    body = {"model": os.getenv("CLARITYFLOW_MODEL", "gpt-4.1-mini"),
-            "messages": [{"role":"system","content":instructions},{"role":"user","content":json.dumps(payload)}],
-            "response_format":{"type":"json_object"}}
-    request = Request("https://api.openai.com/v1/chat/completions", data=json.dumps(body).encode(),
-                      headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
-    with urlopen(request, timeout=60) as response:
-        return json.loads(json.load(response)["choices"][0]["message"]["content"])
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def model_response(payload, instructions, settings=None):
+    settings = settings or payload.get("providerSettings") or {}
+    payload = {key: value for key, value in payload.items() if key != "providerSettings"}
+    provider = settings.get("provider", "openai")
+    env_keys = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}
+    defaults = {"openai": os.getenv("CLARITYFLOW_MODEL", "gpt-4.1-mini"),
+                "anthropic": "claude-sonnet-4-6", "gemini": "gemini-2.5-flash", "ollama": "qwen2.5-coder"}
+    if provider not in defaults:
+        raise RuntimeError("Unsupported provider")
+    model = settings.get("model") or defaults[provider]
+    headers = {"Content-Type": "application/json"}
+    text = json.dumps(payload)
+    messages = [{"role": "system", "content": instructions}, {"role": "user", "content": text}]
+    body = {"model": model, "messages": messages, "response_format": {"type": "json_object"}}
+    if provider != "ollama":
+        env_key = env_keys[provider]
+        key = settings.get("key") or os.getenv(env_key)
+        if not key:
+            raise RuntimeError("Configure " + env_key + " in Model settings or on the local server")
+    if provider == "anthropic":
+        url = "https://api.anthropic.com/v1/messages"
+        headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
+        body = {"model": model, "system": instructions + " Return only raw JSON.", "max_tokens": 8192,
+                "messages": [messages[1]]}
+    elif provider == "gemini":
+        url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        headers["Authorization"] = "Bearer " + key
+    elif provider == "ollama":
+        base = (settings.get("base_url") or "http://host.docker.internal:11434").rstrip("/")
+        if base not in ("http://host.docker.internal:11434", "http://127.0.0.1:11434", "http://localhost:11434"):
+            raise RuntimeError("Use a local Ollama endpoint on port 11434")
+        url = base + "/api/chat"
+        body = {"model": model, "messages": messages, "format": "json", "stream": False}
+    else:
+        url = "https://api.openai.com/v1/chat/completions"
+        headers["Authorization"] = "Bearer " + key
+    request = Request(url, data=json.dumps(body).encode(), headers=headers)
+    with build_opener(NoRedirect()).open(request, timeout=60) as response:
+        result = json.load(response)
+    if provider == "anthropic":
+        content = next(block["text"] for block in result["content"] if block["type"] == "text")
+    elif provider == "ollama":
+        content = result["message"]["content"]
+    else:
+        content = result["choices"][0]["message"]["content"]
+    content = content.strip()
+    if content.startswith("```") and content.endswith("```"):
+        content = content.split("\n", 1)[1][:-3].strip()
+    return json.loads(content)
 
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
@@ -119,8 +162,8 @@ def create_app():
             return await run_in_threadpool(handler, payload)
         except HTTPError as exc:
             if exc.code in (401, 403):
-                return JSONResponse({"error": "OpenAI rejected the configured key or model access. Check OPENAI_API_KEY and CLARITYFLOW_MODEL."}, 502)
-            return JSONResponse({"error": "OpenAI request failed. Check provider quota and model access."}, 502)
+                return JSONResponse({"error": "The provider rejected the key or model. Check Model settings and provider access."}, 502)
+            return JSONResponse({"error": "Provider request failed. Check quota, endpoint and model access."}, 502)
         except RuntimeError as exc:
             return JSONResponse({"error": str(exc)}, 503)
         except Exception:
@@ -132,7 +175,7 @@ def create_app():
 requirements. Flag contradictions, vague details and missing fields. Link every question
 and checklist item by requirement ID. Write a confirmed-only brief. Return JSON matching this schema:
 """ + json.dumps(Analysis.model_json_schema())
-        result = Analysis.model_validate(model_response({"text": source}, instructions))
+        result = Analysis.model_validate(model_response({"text": source, "providerSettings": payload.providerSettings.model_dump() if payload.providerSettings else None}, instructions))
         confirmed = []
         for requirement in result.requirements:
             quote = requirement.verbatim_quote or ""

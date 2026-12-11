@@ -5,8 +5,16 @@ from pydantic import BaseModel, Field
 Status = Literal["confirmed", "unclear", "missing"]
 
 
+class ProviderSettings(BaseModel):
+    provider: Literal["openai", "anthropic", "gemini", "ollama"] = "openai"
+    model: str = Field(default="", max_length=160, pattern=r"^[a-zA-Z0-9._:/-]*$")
+    key: str = Field(default="", max_length=4000, pattern=r"^[^\r\n]*$")
+    base_url: str = Field(default="", max_length=120)
+
+
 class AnalyzeRequest(BaseModel):
     text: str = Field(min_length=1, max_length=25000)
+    providerSettings: ProviderSettings | None = None
 
 
 class Requirement(BaseModel):
@@ -68,6 +76,7 @@ class Analysis(BaseModel):
 
 
 class BuildRequest(BaseModel):
+    providerSettings: ProviderSettings | None = None
     prompt: str = Field(min_length=1, max_length=100000)
     files: dict[str, str] = Field(default_factory=dict, max_length=64)
     stage: Literal["blueprint", "build", "edit", "repair", "brief"] | None = None

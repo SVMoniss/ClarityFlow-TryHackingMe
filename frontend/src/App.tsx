@@ -1,3 +1,4 @@
+import type { Provider } from './ProviderSettings'
 import { analyzeRequest } from './services/api';
 import { useEffect, useRef, useState } from 'react';
 import { ClipboardList, FileCheck2, MessageCircleQuestion, Sparkles } from 'lucide-react';
@@ -39,8 +40,8 @@ function resolveSpan(
   return null;
 }
 
-export function App({source='', sample=false, onApprove}:{
-  source?:string; sample?:boolean; onApprove?:(brief:string)=>void
+export function App({source='', sample=false, provider, onApprove}:{
+  source?:string; sample?:boolean; provider?:Provider; onApprove?:(brief:string)=>void
 } = {}) {
   const [rawText,setRawText] = useState(source);
   const [isAnalyzing,setIsAnalyzing] = useState(Boolean(source));
@@ -55,7 +56,7 @@ export function App({source='', sample=false, onApprove}:{
     setError(null);
     setIsAnalyzing(true);
     try {
-      setAnalysis(await analyzeRequest(text, sample && text===source));
+      setAnalysis(await analyzeRequest(text, sample && text===source, provider));
       setActiveTab('audit');
       setHighlights([]);
       setActiveHighlightId(null);

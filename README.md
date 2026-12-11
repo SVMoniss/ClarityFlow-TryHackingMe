@@ -69,3 +69,9 @@ python3 -m pytest -q
 ```
 
 The build script includes TypeScript checking. Gateway tests exercise the HTTP handler in memory and mock the provider on the success path. The image build also runs both test suites. For a local test report, send the branch and commit, Docker/Compose versions, config exit status, first failing build step or success, Compose service status, health response, and the result of each browser check. Redact credentials.
+
+### Template discovery and project export
+
+Remix fills the home prompt. Pins appear under Moodboard and are saved in this browser. The preview inspector edits text on leaf elements and applies color or padding to elements backed by the active HTML file. Inspect edits create checkpoints. Preview errors can be repaired against the detected file or a file you select. ZIP export contains the complete source, design notes, a README and a runnable bundled preview.
+
+Model settings apply to clarification and generation. Enter keys for the current tab or use the server environment variables in .env.example. Browser storage retains provider preferences with the key omitted. For Ollama on Docker Desktop, use http://host.docker.internal:11434 and the name of a locally installed model. For a server running directly on the host, use http://127.0.0.1:11434.
