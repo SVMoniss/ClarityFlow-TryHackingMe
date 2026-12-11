@@ -13,6 +13,8 @@
 !backend/
 !backend/app/
 !backend/app/main.py
+!backend/app/contracts.py
+!backend/requirements.txt
 !tests/
 !tests/test_builder.mjs
 !tests/test_gateway.py

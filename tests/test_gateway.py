@@ -59,3 +59,39 @@ class GatewayTests(unittest.TestCase):
         with patch.object(main, "generate", return_value=result):
             code, body = self.request("/api/generate", {"prompt": "Build a list"})
         self.assertEqual((code, json.loads(body)), (200, result))
+
+
+class FastAPITests(unittest.TestCase):
+    def test_health_validation_and_generation_aliases(self):
+        from fastapi.testclient import TestClient
+
+        with TemporaryDirectory() as temp, patch.object(main, "ROOT", Path(temp)):
+            (Path(temp) / "index.html").write_text("studio")
+            client = TestClient(main.create_app(), base_url="http://127.0.0.1:8765")
+            headers = {"Origin": "http://127.0.0.1:8765"}
+            self.assertEqual(client.get("/healthz").json(), {"status": "ready"})
+            self.assertEqual(client.post("/analyze", json={}, headers=headers).status_code, 422)
+            result = {"plan": ["Build"], "changes": {"index.html": "<main>App</main>"}}
+            with patch.object(main, "generate", return_value=result) as generate:
+                for route in ("/api/generate", "/generate"):
+                    response = client.post(route, json={"prompt": "Approved scope", "stage": "brief"}, headers=headers)
+                    self.assertEqual(response.json(), result)
+                self.assertEqual(generate.call_args.args[0]["stage"], "brief")
+
+    def test_analysis_requires_exact_evidence(self):
+        from fastapi.testclient import TestClient
+
+        result = {"readiness_score": 50, "readiness_status": "Needs Clarification",
+                  "requirements": [{"id": "R1", "title": "Menu", "description": "Menu",
+                                    "status": "confirmed", "verbatim_quote": "Add a menu"},
+                                   {"id": "R2", "title": "Booking", "description": "Booking",
+                                    "status": "confirmed", "verbatim_quote": "Add booking"}],
+                  "conflicts": [], "brief": [], "checklist": [], "clarification_questions": []}
+        client = TestClient(main.create_app(), base_url="http://127.0.0.1:8765")
+        with patch.object(main, "model_response", return_value=result):
+            response = client.post("/analyze", json={"text": "🍵 Add a menu"},
+                                   headers={"Origin": "http://127.0.0.1:8765"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["requirements"][0]["start_offset"], 3)
+        self.assertEqual(response.json()["requirements"][1]["status"], "unclear")
+        self.assertEqual([item["id"] for item in response.json()["brief"]], ["R1"])

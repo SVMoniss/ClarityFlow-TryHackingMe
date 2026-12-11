@@ -1,12 +1,10 @@
-import { useEffect, useState } from 'react';
+import { analyzeRequest } from './services/api';
+import { useEffect, useRef, useState } from 'react';
 import { ClipboardList, FileCheck2, MessageCircleQuestion, Sparkles } from 'lucide-react';
-import { Header } from './components/Header';
 import { SourceViewer } from './components/SourceViewer';
 import { AuditTab } from './components/AuditTab';
 import { BriefChecklistTab } from './components/BriefChecklistTab';
 import { QuestionsTab } from './components/QuestionsTab';
-import { SAMPLE_CAFE_REQUEST } from './data/mockCafeData';
-import { analyzeRequest, USE_MOCK } from './services/api';
 import type {
   AnalyzeResponse,
   ConflictItem,
@@ -41,53 +39,40 @@ function resolveSpan(
   return null;
 }
 
-export function App() {
-  const [isDark, setIsDark] = useState(false);
-  const [rawText, setRawText] = useState('');
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [analysis, setAnalysis] = useState<AnalyzeResponse | null>(null);
-  const [activeTab, setActiveTab] = useState<RightTab>('audit');
-  const [highlights, setHighlights] = useState<HighlightRange[]>([]);
-  const [activeHighlightId, setActiveHighlightId] = useState<string | null>(null);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDark);
-  }, [isDark]);
-
-  const handleLoadSample = () => {
-    setRawText(SAMPLE_CAFE_REQUEST);
-    setAnalysis(null);
-    setError(null);
-    setHighlights([]);
-    setActiveHighlightId(null);
-  };
-
-  const handleReset = () => {
-    setRawText('');
-    setAnalysis(null);
-    setError(null);
-    setHighlights([]);
-    setActiveHighlightId(null);
-    setActiveTab('audit');
-  };
-
-  const handleAnalyze = async () => {
+export function App({source='', sample=false, onApprove}:{
+  source?:string; sample?:boolean; onApprove?:(brief:string)=>void
+} = {}) {
+  const [rawText,setRawText] = useState(source);
+  const [isAnalyzing,setIsAnalyzing] = useState(Boolean(source));
+  const [error,setError] = useState<string|null>(null);
+  const [analysis,setAnalysis] = useState<AnalyzeResponse|null>(null);
+  const [activeTab,setActiveTab] = useState<RightTab>('audit');
+  const [highlights,setHighlights] = useState<HighlightRange[]>([]);
+  const [activeHighlightId,setActiveHighlightId] = useState<string|null>(null);
+  const [answers,setAnswers] = useState<Record<string,string>>({});
+  const initial = useRef(source);
+  async function handleAnalyze(text=rawText) {
     setError(null);
     setIsAnalyzing(true);
     try {
-      const result = await analyzeRequest(rawText, USE_MOCK);
-      setAnalysis(result);
+      setAnalysis(await analyzeRequest(text, sample && text===source));
       setActiveTab('audit');
       setHighlights([]);
       setActiveHighlightId(null);
+      setAnswers({});
     } catch (err) {
-      // Never clear rawText on API error
-      setError(err instanceof Error ? err.message : 'Unexpected error during analysis.');
+      setError(err instanceof Error ? err.message : 'Analysis failed.');
     } finally {
       setIsAnalyzing(false);
     }
-  };
+  }
+  useEffect(()=>{
+    const submitted = initial.current;
+    initial.current = "";
+    if(submitted) void handleAnalyze(submitted);
+    // The parent keys this workspace by submission.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[]);
 
   const handleSelectRequirement = (req: RequirementItem) => {
     const range = resolveSpan(
@@ -159,19 +144,17 @@ export function App() {
   ];
 
   return (
-    <div className="h-screen flex flex-col bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 transition-colors">
-      <Header
-        readinessScore={analysis ? analysis.readiness_score : null}
-        readinessStatus={analysis ? analysis.readiness_status : null}
-        isDark={isDark}
-        onToggleTheme={() => setIsDark((d) => !d)}
-        onLoadSample={handleLoadSample}
-        onReset={handleReset}
-        hasContent={Boolean(rawText || analysis)}
-      />
-
+    <div className="clarifier dark">
+      {analysis&&<div className="clarifier-actions">
+        <span className="readiness">Readiness {analysis.readiness_score}/100</span>
+        <button className="primary" onClick={()=>onApprove?.(JSON.stringify({
+          brief:analysis.brief.filter(item=>!item.is_tbc).map(({label,content})=>({label,content})),
+          deliverables:analysis.checklist.filter(item=>analysis.requirements.some(req=>req.id===item.requirement_id&&req.status==='confirmed')),
+          resolvedAnswers:analysis.clarification_questions.flatMap(q=>answers[q.id]?.trim()?[{id:q.id,question:q.question,answer:answers[q.id].trim()}]:[])
+        },null,2))}>Approve Brief &amp; Build App →</button>
+      </div>}
       {/* Split-Screen Workspace */}
-      <main className="flex-1 min-h-0 p-3 lg:p-5 grid grid-cols-1 lg:grid-cols-2 gap-4 max-w-[1600px] w-full mx-auto">
+      <div className="flex-1 min-h-0 p-3 lg:p-5 grid grid-cols-1 lg:grid-cols-2 gap-4 max-w-[1600px] w-full mx-auto">
         {/* Left Pane: Immutable Source Viewer */}
         <SourceViewer
           rawText={rawText}
@@ -180,7 +163,7 @@ export function App() {
           isAnalyzing={isAnalyzing}
           error={error}
           highlights={highlights}
-          onAnalyze={handleAnalyze}
+          onAnalyze={()=>void handleAnalyze()}
         />
 
         {/* Right Pane: 3-Tab Bento Workspace */}
@@ -252,16 +235,17 @@ export function App() {
                   />
                 )}
                 {activeTab === 'questions' && (
-                  <QuestionsTab
+                  <><QuestionsTab
                     questions={analysis.clarification_questions}
                     onSelectRequirementId={handleSelectRequirementById}
                   />
+                  {analysis.clarification_questions.map(q=><label className="answer" key={q.id}>Answer {q.id}<input value={answers[q.id]??''} onChange={event=>setAnswers({...answers,[q.id]:event.target.value})}/></label>)}</>
                 )}
               </>
             )}
           </div>
         </section>
-      </main>
+      </div>
     </div>
   );
 }

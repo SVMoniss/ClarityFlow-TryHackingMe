@@ -3,7 +3,7 @@ AI-powered requirement analysis tool that transforms unstructured client request
 
 ## Local Docker development on macOS
 
-From the repository root on `clarityflow-builder`, start Docker Desktop and wait for the engine. Keep port 8765 available. Compose builds the locked React/Vite frontend on Node 24 and serves its compiled assets and generation endpoint from one Python 3.13 process. The default platform follows Docker Desktop's native architecture. There are no Python dependencies to install.
+From the repository root on `clarityflow-builder`, start Docker Desktop and wait for the engine. Keep port 8765 available. Compose builds the locked React/Vite frontend on Node 24 and serves its compiled assets and generation endpoint from one Python 3.13 process. The default platform follows Docker Desktop's native architecture. The image installs FastAPI, Pydantic and Uvicorn from backend/requirements.txt.
 
 ```sh
 docker info
@@ -15,7 +15,7 @@ docker compose ps
 curl --fail --show-error http://127.0.0.1:8765/healthz
 ```
 
-Expect a healthy studio service and HTTP 200 with `{"status": "ready"}`. Open [ClarityFlow Studio](http://127.0.0.1:8765/). Use this exact host and port for generation. Browser requests use the relative path `/api/generate`. The gateway checks the Host and Origin. No cross-origin setup is needed. The legacy brief workspace uses the labelled café demo.
+Expect a healthy studio service and HTTP 200 with `{"status": "ready"}`. Open [ClarityFlow Studio](http://127.0.0.1:8765/). Use this exact host and port for generation. Browser requests use the relative path `/api/generate`. The gateway checks the Host and Origin. No cross-origin setup is needed. Load Sample opens the café analysis fixture. New client requests use the configured model. Approving the brief sends confirmed scope and answered questions to the builder.
 
 ### Optional model configuration
 
@@ -64,7 +64,8 @@ Use these commands independently. Watch rebuilds and replaces the service on sou
 ```sh
 (cd frontend && npm ci && npm run lint && npm run build)
 node --test tests/test_builder.mjs
-python3 -m unittest discover -s tests -p test_gateway.py
+python3 -m pip install -r backend/requirements.txt pytest httpx
+python3 -m pytest -q
 ```
 
 The build script includes TypeScript checking. Gateway tests exercise the HTTP handler in memory and mock the provider on the success path. The image build also runs both test suites. For a local test report, send the branch and commit, Docker/Compose versions, config exit status, first failing build step or success, Compose service status, health response, and the result of each browser check. Redact credentials.

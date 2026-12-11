@@ -1,11 +1,11 @@
 import { MOCK_CAFE_RESPONSE, SAMPLE_CAFE_REQUEST } from '../data/mockCafeData';
 import type { AnalyzeResponse } from '../types/clarityflow';
 
-export const USE_MOCK = true;
+export const USE_MOCK = false;
 
 const API_BASE_URL =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') ||
-  'http://localhost:8000';
+  '';
 
 export async function analyzeRequest(
   rawText: string,
@@ -33,7 +33,9 @@ export async function analyzeRequest(
     let detail = `Request failed with status ${response.status}`;
     try {
       const errBody = await response.json();
-      if (errBody?.detail) {
+      if (typeof errBody?.error === "string") {
+        detail = errBody.error;
+      } else if (errBody?.detail) {
         detail = typeof errBody.detail === 'string' ? errBody.detail : JSON.stringify(errBody.detail);
       }
     } catch {
