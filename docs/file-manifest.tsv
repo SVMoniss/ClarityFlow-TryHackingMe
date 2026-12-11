@@ -1,0 +1,99 @@
+Path	Purpose	Status	Dependencies	Evidence
+.gitignore	Project metadata	implemented	See source imports	File inspected
+LICENSE	Project metadata	implemented	See source imports	File inspected
+README.md	Project metadata	implemented	See source imports	File inspected
+ai/README.md	Repository scaffold	planned	See source imports	File inspected
+ai/config.py	Repository scaffold	planned	See source imports	File inspected
+ai/models/analysis.py	Repository scaffold	planned	See source imports	File inspected
+ai/models/requirement.py	Repository scaffold	planned	See source imports	File inspected
+ai/pipeline.py	Repository scaffold	planned	See source imports	File inspected
+ai/prompts/brief_generation.txt	Repository scaffold	planned	See source imports	File inspected
+ai/prompts/classification.txt	Repository scaffold	planned	See source imports	File inspected
+ai/prompts/question_generation.txt	Repository scaffold	planned	See source imports	File inspected
+ai/prompts/requirement_extraction.txt	Repository scaffold	planned	See source imports	File inspected
+ai/services/brief_generator.py	Repository scaffold	planned	See source imports	File inspected
+ai/services/classification.py	Repository scaffold	planned	See source imports	File inspected
+ai/services/evidence_matching.py	Repository scaffold	planned	See source imports	File inspected
+ai/services/extraction.py	Repository scaffold	planned	See source imports	File inspected
+ai/services/llm_service.py	Repository scaffold	planned	See source imports	File inspected
+ai/services/missing_detection.py	Repository scaffold	planned	See source imports	File inspected
+ai/services/question_generator.py	Repository scaffold	planned	See source imports	File inspected
+backend/.env.example	Repository scaffold	planned	See source imports	File inspected
+backend/README.md	Repository scaffold	planned	See source imports	File inspected
+backend/app/__init__.py	Repository scaffold	planned	See source imports	File inspected
+backend/app/api/__init__.py	Repository scaffold	planned	See source imports	File inspected
+backend/app/api/routes.py	Repository scaffold	planned	See source imports	File inspected
+backend/app/core/__init__.py	Repository scaffold	planned	See source imports	File inspected
+backend/app/core/config.py	Repository scaffold	planned	See source imports	File inspected
+backend/app/core/security.py	Repository scaffold	planned	See source imports	File inspected
+backend/app/main.py	Local generation gateway	implemented	See source imports	File inspected
+backend/app/models/__init__.py	Repository scaffold	planned	See source imports	File inspected
+backend/app/routes/__init__.py	Repository scaffold	planned	See source imports	File inspected
+backend/app/schemas/__init__.py	Repository scaffold	planned	See source imports	File inspected
+backend/app/schemas/request.py	Repository scaffold	planned	See source imports	File inspected
+backend/app/schemas/response.py	Repository scaffold	planned	See source imports	File inspected
+backend/app/services/__init__.py	Repository scaffold	planned	See source imports	File inspected
+backend/app/services/analysis_service.py	Repository scaffold	planned	See source imports	File inspected
+backend/app/validators/__init__.py	Repository scaffold	planned	See source imports	File inspected
+backend/requirements.txt	Repository scaffold	planned	See source imports	File inspected
+docs/ai_workflow.md	Repository scaffold	planned	See source imports	File inspected
+docs/api-contract.md	Project documentation	implemented	See source imports	File inspected
+docs/api_documentation.md	Repository scaffold	planned	See source imports	File inspected
+docs/architecture.md	Repository scaffold	planned	See source imports	File inspected
+docs/builder.md	Project documentation	implemented	See source imports	File inspected
+docs/round2_submission.md	Repository scaffold	planned	See source imports	File inspected
+docs/round3_roadmap.md	Repository scaffold	planned	See source imports	File inspected
+docs/user-flow.md	Repository scaffold	planned	See source imports	File inspected
+env.example	Repository scaffold	planned	See source imports	File inspected
+frontend/.env.example	Client workspace	implemented	frontend/package.json	File inspected
+frontend/.gitignore	Client workspace	implemented	frontend/package.json	File inspected
+frontend/.oxlintrc.json	Client workspace	implemented	frontend/package.json	File inspected
+frontend/README.md	Client workspace	implemented	frontend/package.json	File inspected
+frontend/index.html	Client workspace	implemented	frontend/package.json	File inspected
+frontend/package-lock.json	Client workspace	implemented	frontend/package.json	File inspected
+frontend/package.json	Client workspace	implemented	frontend/package.json	File inspected
+frontend/public/.gitkeep	Repository scaffold	planned	frontend/package.json	File inspected
+frontend/public/favicon.svg	Client workspace	implemented	frontend/package.json	File inspected
+frontend/public/icons.svg	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/App.css	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/App.tsx	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/Studio.tsx	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/assets/hero.png	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/assets/react.svg	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/assets/vite.svg	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/builder.ts	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/components/AnalysisResults.tsx	Repository scaffold	planned	frontend/package.json	File inspected
+frontend/src/components/AuditTab.tsx	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/components/BriefChecklistTab.tsx	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/components/BriefEditor.tsx	Repository scaffold	planned	frontend/package.json	File inspected
+frontend/src/components/ClarificationQuestions.tsx	Repository scaffold	planned	frontend/package.json	File inspected
+frontend/src/components/DeliverablesChecklist.tsx	Repository scaffold	planned	frontend/package.json	File inspected
+frontend/src/components/EvidenceQuote.tsx	Repository scaffold	planned	frontend/package.json	File inspected
+frontend/src/components/Header.tsx	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/components/QuestionsTab.tsx	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/components/RequestInput.tsx	Repository scaffold	planned	frontend/package.json	File inspected
+frontend/src/components/RequirementCard.tsx	Repository scaffold	planned	frontend/package.json	File inspected
+frontend/src/components/SourceViewer.tsx	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/data/mockCafeData.ts	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/hooks/.gitkeep	Repository scaffold	planned	frontend/package.json	File inspected
+frontend/src/index.css	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/main.tsx	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/pages/Home.tsx	Repository scaffold	planned	frontend/package.json	File inspected
+frontend/src/pages/Workspace.tsx	Repository scaffold	planned	frontend/package.json	File inspected
+frontend/src/services/.gitkeep	Repository scaffold	planned	frontend/package.json	File inspected
+frontend/src/services/api.ts	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/studio.css	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/types/clarityflow.ts	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/utils/.gitkeep	Repository scaffold	planned	frontend/package.json	File inspected
+frontend/tsconfig.app.json	Client workspace	implemented	frontend/package.json	File inspected
+frontend/tsconfig.json	Client workspace	implemented	frontend/package.json	File inspected
+frontend/tsconfig.node.json	Client workspace	implemented	frontend/package.json	File inspected
+frontend/vite.config.ts	Client workspace	implemented	frontend/package.json	File inspected
+scripts/portable.py	Portable distribution	implemented	See source imports	File inspected
+tests/ai/.gitkeep	Repository scaffold	planned	See source imports	File inspected
+tests/backend/.gitkeep	Repository scaffold	planned	See source imports	File inspected
+tests/integration/conftest.py	Repository scaffold	planned	See source imports	File inspected
+tests/test_api.py	Repository scaffold	planned	See source imports	File inspected
+tests/test_builder.mjs	Verification	implemented	See source imports	3 passing cases
+tests/test_evidence.py	Repository scaffold	planned	See source imports	File inspected
+docs/file-manifest.tsv	Repository inventory	implemented	Repository tree	Generated

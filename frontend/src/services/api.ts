@@ -1,4 +1,4 @@
-import { MOCK_CAFE_RESPONSE } from '../data/mockCafeData';
+import { MOCK_CAFE_RESPONSE, SAMPLE_CAFE_REQUEST } from '../data/mockCafeData';
 import type { AnalyzeResponse } from '../types/clarityflow';
 
 export const USE_MOCK = true;
@@ -16,7 +16,7 @@ export async function analyzeRequest(
   }
 
   if (useMock) {
-    // Simulate realistic network latency
+    if (rawText !== SAMPLE_CAFE_REQUEST) throw new Error('This legacy brief demo supports the café sample. Select Load Sample Request to inspect its evidence.')
     await new Promise((resolve) => setTimeout(resolve, 450));
     return structuredClone(MOCK_CAFE_RESPONSE);
   }
