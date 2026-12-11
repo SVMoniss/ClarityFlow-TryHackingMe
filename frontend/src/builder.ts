@@ -27,6 +27,8 @@ export function documentFor(f:Files,preview:boolean, entry='index.html', inspect
   const styles = Object.entries(f).filter(([name])=>name.endsWith('.css')).map(([,source])=>source).join('\n')
   const scripts = Object.entries(f).filter(([name])=>name.endsWith('.js'))
   const policy = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'"
+  const primitives=typeof document==='undefined'?'':document.getElementById('cf-motion')?.textContent??''
+  const fontLink=!preview&&typeof document!=='undefined'?document.querySelector('link[data-cf-fonts]')?.outerHTML??'':''
   const body = f[entry] ?? ''
   const template = inspect || body.includes('data-cf-include') ? document.createElement('template') : null
   if(template){
@@ -74,7 +76,7 @@ export function documentFor(f:Files,preview:boolean, entry='index.html', inspect
   </script>` : ''
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'+
     (preview ? '<meta http-equiv="Content-Security-Policy" content="'+policy+'">' : '')+
-    '<title>Generated application</title><style>'+styles.replace(/<\/style/gi,'<\\/style')+'</style>'+monitor+'</head><body>'+ (template?.innerHTML ?? body)+
+    fontLink+'<title>Generated application</title><style>'+primitives+'\n'+styles.replace(/<\/style/gi,'<\\/style')+'</style>'+monitor+'</head><body>'+ (template?.innerHTML ?? body)+
     scripts.map(([name,source])=>'<script data-file="'+name+'">'+source.replace(/<\/script/gi,'<\\/script')+(preview?'\n//# sourceURL=clarityflow-source:'+name:'')+'</script>').join('')+'</body></html>'
 }
 

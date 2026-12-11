@@ -119,3 +119,7 @@ export function Header({
     </header>
   );
 }
+
+export function StudioBrand(){
+  return <strong className="studio-brand"><svg aria-hidden="true" viewBox="0 0 24 24" width="27" height="27"><defs><linearGradient id="studio-bolt" x2="1" y2="1"><stop stopColor="#A855F7"/><stop offset="1" stopColor="#3B82F6"/></linearGradient></defs><path fill="url(#studio-bolt)" d="M14 1 3 14h7l-1 9L21 9h-8z"/></svg>Clarity<b>Flow</b></strong>
+}

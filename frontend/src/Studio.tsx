@@ -1,3 +1,4 @@
+import { StudioBrand } from './components/Header'
 import {QuickActions} from './QuickActions'
 import {Scan,MonitorSmartphone,Save,Archive,Settings} from 'lucide-react'
 import { Gallery } from './Gallery'
@@ -96,9 +97,9 @@ export default function Studio(){
    const html=documentFor(project.files,false,activeEntry)
    const files={...project.files,'DESIGN.md':project.files['DESIGN.md']??designNotes(project.files),
      'README.md':project.files['README.md']??'# '+project.name+'\n\nOpen preview/standalone.html to run the bundled application. Source files are included for editing.\n'}
-   const blob=zip?projectZip({...files,'preview/standalone.html':html}):new Blob([html],{type:'text/html'})
+   const blob=zip?projectZip(files,html):new Blob([html],{type:'text/html'})
    const url=URL.createObjectURL(blob)
-   const link=document.createElement('a');link.href=url;link.download=zip?'clarityflow-project.zip':'application.html';link.click()
+   const link=document.createElement('a');link.href=url;link.download=zip?'clarityflow-project.zip':'index.html';link.click()
    setTimeout(()=>URL.revokeObjectURL(url),1000)
  }
  function applyElement(){
@@ -117,8 +118,8 @@ export default function Studio(){
    select(next);setInspect(false);setElement(null);setBrief(false);status('');setDraft(null);setApprovedBrief('');setPath('index.html');setEntry('index.html');setPreviewError(null);setRequest('')
    setClarification(previous=>({source:'',sample:false,revision:previous.revision+1}))
  }
- return <main className="studio"><header>
- <strong className="brand"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24"><defs><linearGradient id="clarity-bolt" x2="100%" y2="100%"><stop stopColor="#A855F7"/><stop offset="1" stopColor="#3B82F6"/></linearGradient></defs><path fill="url(#clarity-bolt)" d="M13.8 1 3 14h7l-.9 9L21 9h-7z"/></svg>ClarityFlow</strong>
+ return <main className="studio" data-processing={busy}><header>
+ <StudioBrand/>
  <nav aria-label="Workflow" data-step={brief?1:2}><button aria-pressed={brief} disabled={busy} onClick={()=>setBrief(true)}>1. Clarify &amp; Brief</button><button aria-pressed={!brief} disabled={busy} onClick={()=>setBrief(false)}>2. Build &amp; Preview</button></nav>
  <div className="header-actions"><button disabled={busy} onClick={()=>setSettings(true)}>Model settings</button><details><summary>Projects</summary><div className="project-menu"><select aria-label="Select project" value={id} disabled={busy} onChange={event=>openProject(event.target.value)}>{projects.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select><input aria-label="Project name" disabled={busy} value={project.name} onChange={event=>change({...project,name:event.target.value})}/><button disabled={busy} onClick={()=>{const p=fresh();persist([...projects,p]);openProject(p.id)}}>New project</button></div></details><button disabled={busy} onClick={()=>clarify(SAMPLE_CAFE_REQUEST,true)}>Load Sample</button></div></header>
  {settings&&<ProviderSettings value={provider} onClose={()=>setSettings(false)} onSave={value=>{
@@ -128,7 +129,7 @@ export default function Studio(){
  }}/>}
  <div hidden={!brief}><App provider={provider} key={clarification.revision} source={clarification.source} sample={clarification.sample} onApprove={value=>{setApprovedBrief(value);setRequest(value);setDraft(null);setBrief(false);void build(false,false,value)}}/></div>
  <fieldset hidden={brief} disabled={busy}>
- <div className={empty?"landing":"panels"}><section>{empty?<><h1>What will you build?</h1><p>Describe an app to start building in ClarityFlow.</p></>:<h2>Build request</h2>}<textarea aria-label="Build request" placeholder="Build a reading tracker with a searchable shelf…" value={request} onChange={e=>setRequest(e.target.value)}/><div><button className="primary" disabled={!request.trim()} onClick={()=>empty&&!approvedBrief?clarify(request):void build(false,false,empty?approvedBrief:"")}>{empty?(approvedBrief?"Build approved brief":"Clarify request"):"Generate changes"}</button> <button disabled={Object.values(project.files).some(Boolean)} onClick={()=>commit(sample,'Reading list sample',['Add books to a list'])}>Load builder sample</button>{empty&&!approvedBrief&&<button disabled={!request.trim()} onClick={()=>void build()}>Quick Build</button>}</div>
+ <div className={empty?"landing":"panels"}><section>{empty?<><h1>What will you <em>build?</em></h1><p>Describe an app to start building in ClarityFlow.</p></>:<h2>Build request</h2>}<textarea aria-label="Build request" placeholder="Build a reading tracker with a searchable shelf…" value={request} onChange={e=>setRequest(e.target.value)}/><div><button className="primary" disabled={!request.trim()} onClick={()=>empty&&!approvedBrief?clarify(request):void build(false,false,empty?approvedBrief:"")}>{empty?(approvedBrief?"Build approved brief":"Clarify request"):"Generate changes"}</button> <button disabled={Object.values(project.files).some(Boolean)} onClick={()=>commit(sample,'Reading list sample',['Add books to a list'])}>Load builder sample</button>{empty&&!approvedBrief&&<button disabled={!request.trim()} onClick={()=>void build()}>Quick Build</button>}</div>
  {draft&&empty&&<section className="blueprint"><h2>Project blueprint</h2>{(['pages','components','files'] as const).map(key=><label key={key}>{key}<textarea value={draft[key].join('\n')} onChange={event=>setDraft({...draft,[key]:event.target.value.split('\n')})}/></label>)}<button className="primary" onClick={()=>void build(true)}>Approve &amp; generate</button></section>}{empty&&<div className="starters">{["Task tracker","Portfolio","Recipe organizer"].map(name=><button key={name} onClick={()=>setRequest("Build a responsive "+name.toLowerCase()+" with useful sample data.")}>{name}</button>)}</div>}{!empty&&<><details className="motion-panel" open><summary>Source files</summary><FileTree files={Object.keys(project.files)} onSelect={file=>{setPath(file);if(file.endsWith('.html')){setEntry(file);setElement(null)}}}/></details><textarea className="code" aria-label={path} spellCheck={false} value={project.files[path]??''} onChange={e=>change({...project,files:{...project.files,[path]:e.target.value}})}/><button onClick={()=>commit(project.files,'Manual checkpoint',[])}>Save checkpoint</button></>}</section>
  {!empty&&<section><div className="bar"><h2>Live preview</h2><button onClick={()=>setMobile(!mobile)}>{mobile?'Desktop width':'Mobile width'}</button><button disabled={!project.files['index.html']} onClick={()=>download()}>Export HTML</button><button onClick={()=>download(true)}>Export ZIP</button><button aria-pressed={inspect} onClick={()=>{setInspect(!inspect);setElement(null)}}>Inspect Element</button></div>{project.files['index.html']?<iframe ref={frame} title="Generated application" sandbox="allow-scripts" style={{width:mobile?'min(375px,100%)':'100%'}} srcDoc={documentFor(project.files,true,activeEntry,inspect)}/>:<p className="empty">Generate a project or load the reading list to see it here.</p>}
  {Object.keys(project.files).filter(file=>file.endsWith('.html')).length>1&&<label>Preview page <select value={entry} onChange={event=>{setEntry(event.target.value);setElement(null);setPreviewError(null)}}>{Object.keys(project.files).filter(file=>file.endsWith('.html')).map(file=><option key={file}>{file}</option>)}</select></label>}

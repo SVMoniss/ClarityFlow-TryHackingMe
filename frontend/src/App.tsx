@@ -194,7 +194,7 @@ export function App({source='', sample=false, provider, onApprove}:{
           </div>
 
           {/* Tab Content */}
-          <div className="flex-1 min-h-0 p-4 overflow-y-auto">
+          <div key={activeTab} className="cf-tab-body flex-1 min-h-0 p-4 overflow-y-auto">
             {!analysis ? (
               <div className="h-full flex flex-col items-center justify-center text-center px-6 py-12">
                 <div className="w-10 h-10 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center mb-3">

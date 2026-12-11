@@ -10,7 +10,14 @@ function crc32(bytes:Uint8Array) {
   return (crc^-1)>>>0
 }
 
-export function projectZip(files:Files) {
+export function projectZip(sourceFiles:Files, standalone?:string) {
+  const files=standalone===undefined?sourceFiles:{
+    ...Object.fromEntries(Object.entries(sourceFiles).map(([path,text])=>['source/'+path,text])),
+    'README.md':sourceFiles['README.md']??'Open index.html to run the application.',
+    'DESIGN.md':sourceFiles['DESIGN.md']??'',
+    'index.html':standalone,
+    'preview/standalone.html':standalone
+  }
   const parts:Uint8Array<ArrayBuffer>[]=[]
   const directory:Uint8Array<ArrayBuffer>[]=[]
   let offset=0
