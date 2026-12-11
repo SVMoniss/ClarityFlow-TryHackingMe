@@ -32,6 +32,12 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
+    def do_GET(self):
+        if self.path != "/healthz":
+            return super().do_GET()
+        ready = (ROOT / "index.html").is_file()
+        self.send_json(200 if ready else 503, {"status": "ready" if ready else "missing frontend build"})
+
     def do_POST(self):
         host = f"127.0.0.1:{self.server.server_port}"
         if self.path != "/api/generate" or self.headers.get("Host") != host or self.headers.get("Origin") != "http://"+host:
@@ -50,6 +56,9 @@ class Handler(SimpleHTTPRequestHandler):
             status, result = 503, {"error":str(exc)}
         except Exception:
             status, result = 502, {"error":"Model request failed. Check server credentials, quota and connection."}
+        self.send_json(status, result)
+
+    def send_json(self, status, result):
         data = json.dumps(result).encode()
         self.send_response(status)
         self.send_header("Content-Type","application/json")
@@ -60,4 +69,4 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     if not (ROOT / "index.html").exists():
         raise SystemExit("Build frontend first")
-    ThreadingHTTPServer(("127.0.0.1", 8765), Handler).serve_forever()
+    ThreadingHTTPServer((os.getenv("CLARITYFLOW_BIND", "127.0.0.1"), 8765), Handler).serve_forever()

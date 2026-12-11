@@ -1,7 +1,6 @@
 Path	Purpose	Status	Dependencies	Evidence
 .gitignore	Project metadata	implemented	See source imports	File inspected
 LICENSE	Project metadata	implemented	See source imports	File inspected
-README.md	Project metadata	implemented	See source imports	File inspected
 ai/README.md	Repository scaffold	planned	See source imports	File inspected
 ai/config.py	Repository scaffold	planned	See source imports	File inspected
 ai/models/analysis.py	Repository scaffold	planned	See source imports	File inspected
@@ -26,7 +25,6 @@ backend/app/api/routes.py	Repository scaffold	planned	See source imports	File in
 backend/app/core/__init__.py	Repository scaffold	planned	See source imports	File inspected
 backend/app/core/config.py	Repository scaffold	planned	See source imports	File inspected
 backend/app/core/security.py	Repository scaffold	planned	See source imports	File inspected
-backend/app/main.py	Local generation gateway	implemented	See source imports	File inspected
 backend/app/models/__init__.py	Repository scaffold	planned	See source imports	File inspected
 backend/app/routes/__init__.py	Repository scaffold	planned	See source imports	File inspected
 backend/app/schemas/__init__.py	Repository scaffold	planned	See source imports	File inspected
@@ -57,7 +55,6 @@ frontend/public/favicon.svg	Client workspace	implemented	frontend/package.json	F
 frontend/public/icons.svg	Client workspace	implemented	frontend/package.json	File inspected
 frontend/src/App.css	Client workspace	implemented	frontend/package.json	File inspected
 frontend/src/App.tsx	Client workspace	implemented	frontend/package.json	File inspected
-frontend/src/Studio.tsx	Client workspace	implemented	frontend/package.json	File inspected
 frontend/src/assets/hero.png	Client workspace	implemented	frontend/package.json	File inspected
 frontend/src/assets/react.svg	Client workspace	implemented	frontend/package.json	File inspected
 frontend/src/assets/vite.svg	Client workspace	implemented	frontend/package.json	File inspected
@@ -97,3 +94,11 @@ tests/test_api.py	Repository scaffold	planned	See source imports	File inspected
 tests/test_builder.mjs	Verification	implemented	See source imports	3 passing cases
 tests/test_evidence.py	Repository scaffold	planned	See source imports	File inspected
 docs/file-manifest.tsv	Repository inventory	implemented	Repository tree	Generated
+Dockerfile	Multi-stage native development image	implemented	frontend/package-lock.json; gateway; tests	Static review; local Docker build pending
+.dockerignore	Build context allowlist	implemented	Dockerfile copy paths	Static review
+.env.example	Optional runtime provider settings	implemented	compose.yaml	Static review
+compose.yaml	Loopback service, health and watch	implemented	Dockerfile; /healthz	Static review; owner execution pending
+tests/test_gateway.py	Gateway readiness, origin, provider configuration and forwarding	implemented	backend/app/main.py	4 in-memory tests passed
+backend/app/main.py	HTTP gateway, static server and readiness	implemented	Python standard library; frontend/dist	4 gateway tests passed
+frontend/src/Studio.tsx	Studio and labelled café demo entry	implemented	React; builder.ts	TypeScript and Vite build passed; one existing lint warning
+README.md	Docker setup, tests and troubleshooting	implemented	compose.yaml	Command paths checked; local Docker checks pending

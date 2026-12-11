@@ -1,0 +1,29 @@
+services:
+  studio:
+    build: .
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      CLARITYFLOW_MODEL: ${CLARITYFLOW_MODEL:-gpt-4.1-mini}
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=2).read()"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    develop:
+      watch:
+        - action: rebuild
+          path: frontend
+          ignore: [node_modules/, dist/, ".env*"]
+        - action: rebuild
+          path: backend/app/main.py
+        - action: rebuild
+          path: tests
+        - action: rebuild
+          path: Dockerfile

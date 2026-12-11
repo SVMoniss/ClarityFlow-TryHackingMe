@@ -29,7 +29,7 @@ export default function Studio(){
  }
  function download(){const url=URL.createObjectURL(new Blob([documentFor(project.files,false)],{type:'text/html'}));const a=document.createElement('a');a.href=url;a.download='application.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
  if(brief)return <><button className="return" onClick={()=>setBrief(false)}>← Builder</button><App/></>
- return <main className="studio"><header><strong>ClarityFlow</strong><button onClick={()=>setBrief(true)}>Brief workspace</button></header>
+ return <main className="studio"><header><strong>ClarityFlow</strong><button onClick={()=>setBrief(true)}>Brief workspace · café demo</button></header>
  <fieldset disabled={busy}><nav><label>Project <select value={id} onChange={e=>{select(e.target.value);status('');setRequest('')}}>{projects.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label><button onClick={()=>{const p=fresh();setProjects([...projects,p]);select(p.id);status('');setRequest('')}}>New project</button></nav>
  <input className="title" aria-label="Project name" value={project.name} onChange={e=>change({...project,name:e.target.value})}/>
  <div className="panels"><section><h2>Build request</h2><textarea aria-label="Build request" placeholder="Build a reading tracker with a searchable shelf…" value={request} onChange={e=>setRequest(e.target.value)}/><div><button className="primary" disabled={!request.trim()} onClick={build}>Generate changes</button> <button disabled={Object.values(project.files).some(Boolean)} onClick={()=>commit(sample,'Reading list sample',['Add books to a list'])}>Load sample</button></div>
