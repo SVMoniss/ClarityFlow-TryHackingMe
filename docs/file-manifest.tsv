@@ -38,7 +38,7 @@ docs/ai_workflow.md	Repository scaffold	planned	See source imports	File inspecte
 docs/api-contract.md	Project documentation	implemented	See source imports	File inspected
 docs/api_documentation.md	Repository scaffold	planned	See source imports	File inspected
 docs/architecture.md	Repository scaffold	planned	See source imports	File inspected
-docs/builder.md	Project documentation	implemented	See source imports	File inspected
+docs/builder.md	Setup and builder workflows	implemented	Studio; gateway	Reviewed
 docs/round2_submission.md	Repository scaffold	planned	See source imports	File inspected
 docs/round3_roadmap.md	Repository scaffold	planned	See source imports	File inspected
 docs/user-flow.md	Repository scaffold	planned	See source imports	File inspected
@@ -58,7 +58,7 @@ frontend/src/App.tsx	Client workspace	implemented	frontend/package.json	File ins
 frontend/src/assets/hero.png	Client workspace	implemented	frontend/package.json	File inspected
 frontend/src/assets/react.svg	Client workspace	implemented	frontend/package.json	File inspected
 frontend/src/assets/vite.svg	Client workspace	implemented	frontend/package.json	File inspected
-frontend/src/builder.ts	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/builder.ts	Blueprint validation, multi-file packaging and error monitor	implemented	Browser HTML	4 Node tests
 frontend/src/components/AnalysisResults.tsx	Repository scaffold	planned	frontend/package.json	File inspected
 frontend/src/components/AuditTab.tsx	Client workspace	implemented	frontend/package.json	File inspected
 frontend/src/components/BriefChecklistTab.tsx	Client workspace	implemented	frontend/package.json	File inspected
@@ -79,7 +79,7 @@ frontend/src/pages/Home.tsx	Repository scaffold	planned	frontend/package.json	Fi
 frontend/src/pages/Workspace.tsx	Repository scaffold	planned	frontend/package.json	File inspected
 frontend/src/services/.gitkeep	Repository scaffold	planned	frontend/package.json	File inspected
 frontend/src/services/api.ts	Client workspace	implemented	frontend/package.json	File inspected
-frontend/src/studio.css	Client workspace	implemented	frontend/package.json	File inspected
+frontend/src/studio.css	Studio layout and states	implemented	Studio.tsx	Vite build
 frontend/src/types/clarityflow.ts	Client workspace	implemented	frontend/package.json	File inspected
 frontend/src/utils/.gitkeep	Repository scaffold	planned	frontend/package.json	File inspected
 frontend/tsconfig.app.json	Client workspace	implemented	frontend/package.json	File inspected
@@ -91,7 +91,7 @@ tests/ai/.gitkeep	Repository scaffold	planned	See source imports	File inspected
 tests/backend/.gitkeep	Repository scaffold	planned	See source imports	File inspected
 tests/integration/conftest.py	Repository scaffold	planned	See source imports	File inspected
 tests/test_api.py	Repository scaffold	planned	See source imports	File inspected
-tests/test_builder.mjs	Verification	implemented	See source imports	3 passing cases
+tests/test_builder.mjs	Builder contracts and multi-file packaging	implemented	Node; builder.ts	4 Node tests
 tests/test_evidence.py	Repository scaffold	planned	See source imports	File inspected
 docs/file-manifest.tsv	Repository inventory	implemented	Repository tree	Generated
 Dockerfile	Multi-stage native development image	implemented	frontend/package-lock.json; gateway; tests	Static review; local Docker build pending
@@ -99,6 +99,6 @@ Dockerfile	Multi-stage native development image	implemented	frontend/package-loc
 .env.example	Optional runtime provider settings	implemented	compose.yaml	Static review
 compose.yaml	Loopback service, health and watch	implemented	Dockerfile; /healthz	Static review; owner execution pending
 tests/test_gateway.py	Gateway readiness, origin, provider configuration and forwarding	implemented	backend/app/main.py	4 in-memory tests passed
-backend/app/main.py	HTTP gateway, static server and readiness	implemented	Python standard library; frontend/dist	4 gateway tests passed
-frontend/src/Studio.tsx	Studio and labelled café demo entry	implemented	React; builder.ts	TypeScript and Vite build passed; one existing lint warning
+backend/app/main.py	Local gateway with stage-aware provider prompts	implemented	Python standard library	4 pytest checks; live provider pending
+frontend/src/Studio.tsx	Dark Studio, blueprint approval, explorer and repair	implemented	React; builder.ts	TypeScript and Vite build; existing lint warning
 README.md	Docker setup, tests and troubleshooting	implemented	compose.yaml	Command paths checked; local Docker checks pending
