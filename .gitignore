@@ -3,3 +3,4 @@ backend/
 frontend/
 LICENSE
 README.md
+__pycache__/
