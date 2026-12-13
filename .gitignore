@@ -1,6 +1,6 @@
-ai/
-backend/
-frontend/
+node_modules/
+dist/
+.env
 LICENSE
 README.md
 __pycache__/
