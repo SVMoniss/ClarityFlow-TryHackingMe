@@ -1,0 +1,1 @@
+Generate concise, polite, non-duplicate clarification questions for every Unclear or Missing requirement, grouped by category (Functional, Design, Technical, Budget, Timeline) so they can be copied directly into Email or WhatsApp.

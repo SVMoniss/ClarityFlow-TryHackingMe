@@ -1,0 +1,5 @@
+Classify each extracted requirement into one of:
+- confirmed: clear, specific, and testable
+- unclear: contains vague terms (e.g., fast, modern, seamless, scalable, intuitive) lacking measurable criteria
+- missing: critical detail (auth, timeline, hosting, budget, or acceptance metric) omitted
+- proposed_assumption: reasonable default proposed for client confirmation
