@@ -1,3 +1,4 @@
+import re
 from typing import List
 from ai.models.requirement import RequirementItem
 
@@ -6,10 +7,27 @@ VAGUE_TERMS = [
     "scalable", "clean", "nice", "quick", "easy", "asap", "robust",
 ]
 
+_VALID_STATUSES = {
+    "confirmed",
+    "unclear",
+    "missing",
+    "proposed_assumption",
+    "not_applicable",
+}
+
+
 def classify_requirements(items: List[RequirementItem]) -> List[RequirementItem]:
+    """Flag requirements containing vague terms as unclear while preserving valid non-confirmed statuses."""
     for item in items:
-        lower = item.description.lower()
-        hits = [term for term in VAGUE_TERMS if term in lower]
+        combined = f"{item.title} {item.description}".lower()
+        hits = [
+            term
+            for term in VAGUE_TERMS
+            if re.search(rf"\b{re.escape(term)}\b", combined)
+        ]
         item.ambiguous_terms = hits
-        item.status = "unclear" if hits else "confirmed"
+        if hits:
+            item.status = "unclear"
+        elif item.status not in _VALID_STATUSES:
+            item.status = "confirmed"
     return items

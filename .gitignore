@@ -1,6 +1,8 @@
 node_modules/
 dist/
 .env
-LICENSE
-README.md
 __pycache__/
+.venv/
+*.pyc
+.pytest_cache/
+.DS_Store

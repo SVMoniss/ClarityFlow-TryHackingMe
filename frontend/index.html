@@ -242,7 +242,7 @@
     function showModal(title, bodyHtml, actionsHtml) {
       const root = document.getElementById('modal-root');
       root.innerHTML = `
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" id="modal-backdrop">
+        <div class="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 p-4" id="modal-backdrop">
           <div class="anim-modal card w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
             <div class="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
               <h3 class="text-sm font-semibold text-slate-900">${esc(title)}</h3>
@@ -335,7 +335,7 @@
       return m[cat] || 'functionality';
     }
 
-    function runProjectAnalysis(project) {
+    async function runProjectAnalysis(project) {
       const chunks = [];
       if (project.writtenRequest && project.writtenRequest.trim()) {
         chunks.push({ docId: null, docName: 'Written Client Request', loc: 'Project Intake Form', content: project.writtenRequest.trim() });
@@ -353,6 +353,152 @@
 
       const seenDesc = new Set(project.requirements.map(r => r.description.toLowerCase().trim()));
       const seenQ = new Set(project.questions.map(q => q.question.toLowerCase().trim()));
+      const seenConf = new Set(project.conflicts.map(c => c.title + '|' + c.statementA + '|' + c.statementB));
+      const rawText = chunks.map(c => `[SOURCE: ${c.docName}]\n${c.content}`).join('\n\n');
+
+      const findChunkForText = (snippet) => {
+        const needle = String(snippet || '').trim().toLowerCase();
+        if (needle) {
+          const hit = chunks.find(c => c.content.toLowerCase().includes(needle));
+          if (hit) return hit;
+        }
+        return chunks[0] || { docId: null, docName: 'Client Sources', loc: 'Analyzed Input' };
+      };
+
+      try {
+        const resp = await fetch('/api/v1/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            project_name: project.name,
+            client_name: project.clientName || 'Client',
+            raw_text: rawText,
+            currency: project.currency || 'USD'
+          })
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+
+        let apiAddedReqs = 0, apiAddedConflicts = 0, apiAddedQuestions = 0;
+        (data.requirements || []).forEach(r => {
+          const desc = String(r.description || r.title || '').trim();
+          if (!desc) return;
+          const norm = desc.toLowerCase().replace(/\s+/g, ' ');
+          if (seenDesc.has(norm)) return;
+          seenDesc.add(norm);
+
+          const srcChunk = findChunkForText(r.evidence_quote || desc);
+          const code = r.code || ('REQ-' + String(project.requirements.length + 1).padStart(3, '0'));
+          const status = r.status || 'confirmed';
+          const cat = r.category || detectCategory(desc);
+          const req = {
+            id: uid('req'),
+            code,
+            title: String(r.title || desc).slice(0, 120),
+            description: desc,
+            category: cat,
+            status,
+            priority: r.priority || 'medium',
+            isInference: status === 'missing' || Boolean(r.auto_downgraded),
+            auto_downgraded: Boolean(r.auto_downgraded),
+            ambiguousTerms: Array.isArray(r.ambiguous_terms) ? r.ambiguous_terms : [],
+            rationale: r.auto_downgraded
+              ? 'Auto-downgraded: evidence quote was not found verbatim in source text.'
+              : (status === 'unclear' && r.ambiguous_terms && r.ambiguous_terms.length
+                  ? 'Flagged as unclear due to unmeasured/ambiguous terms: ' + r.ambiguous_terms.join(', ') + '.'
+                  : 'Extracted and verified by ClarityFlow analysis pipeline.'),
+            notApplicableReason: '',
+            reviewerStatus: 'pending_review',
+            clientStatus: 'pending_client',
+            version: 1,
+            evidence: r.evidence_quote
+              ? [{ id: uid('ev'), docId: srcChunk.docId, docName: srcChunk.docName, quotation: r.evidence_quote, location: srcChunk.loc }]
+              : [],
+            createdAt: nowIso(),
+            updatedAt: nowIso()
+          };
+          project.requirements.push(req);
+          apiAddedReqs++;
+
+          if (status === 'confirmed') {
+            project.acceptanceCriteria.push({
+              id: uid('ac'),
+              requirementId: req.id,
+              requirementCode: code,
+              criterion: `Given an authorized user in the system, verify that: ${desc}`,
+              verificationMethod: (cat === 'functional' || cat === 'integration') ? 'automated_test' : 'manual_qa',
+              status: 'draft'
+            });
+          }
+        });
+
+        (data.conflicts || []).forEach(c => {
+          const stmtA = String(c.statement_a || '');
+          const stmtB = String(c.statement_b || '');
+          const key = (c.title || '') + '|' + stmtA + '|' + stmtB;
+          if (seenConf.has(key)) return;
+          seenConf.add(key);
+          const chunkA = findChunkForText(stmtA);
+          const chunkB = findChunkForText(stmtB);
+          project.conflicts.push({
+            id: uid('conf'),
+            title: c.title || 'Detected Conflict',
+            statementA: stmtA,
+            sourceA: chunkA.docName,
+            locationA: chunkA.loc,
+            statementB: stmtB,
+            sourceB: chunkB.docName,
+            locationB: chunkB.loc,
+            explanation: c.explanation || '',
+            severity: c.severity || 'high',
+            resolutionStatus: 'open',
+            resolutionNote: '',
+            createdAt: nowIso()
+          });
+          apiAddedConflicts++;
+        });
+
+        (data.clarification_questions || []).forEach(q => {
+          const qText = String(q.question || '').trim();
+          if (!qText || seenQ.has(qText.toLowerCase())) return;
+          seenQ.add(qText.toLowerCase());
+          project.questions.push({
+            id: uid('q'),
+            question: qText,
+            category: String(q.category || 'functionality').toLowerCase(),
+            priority: q.priority || 'high',
+            context: '',
+            status: 'open',
+            responses: [],
+            createdAt: nowIso()
+          });
+          apiAddedQuestions++;
+        });
+
+        if (data.project_brief) project.brief = data.project_brief;
+        project.missingAreas = Array.isArray(data.missing_areas) ? data.missing_areas : [];
+        project.latestAnalysis = {
+          mode: data.analysis_mode || 'rule_based_fallback',
+          summary: data.project_brief || `ClarityFlow analyzed ${chunks.length} source(s): extracted ${apiAddedReqs} requirements, flagged ${apiAddedConflicts} conflict(s), and generated ${apiAddedQuestions} clarification question(s).`,
+          ranAt: nowIso()
+        };
+        project.status = 'in_review';
+        project.workflowStage = 'in_review';
+        addActivity(project, 'analysis.completed', 'analysis', `Completed API analysis (${data.analysis_mode || 'rule_based_fallback'}): ${apiAddedReqs} reqs, ${apiAddedConflicts} conflicts, ${apiAddedQuestions} questions`);
+
+        state.activeTab = 'requirements';
+        if (project.requirements.length > 0) {
+          state.selectedReqId = project.requirements[0].id;
+        }
+        saveState();
+        toast(`Analysis complete (${apiAddedReqs} requirements, ${apiAddedConflicts} conflict(s)). Review Step 2 and click Next Step to continue.`, 'success');
+        render();
+        try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (_e) {}
+        return;
+      } catch (_err) {
+        // Network/API unavailable: fall back cleanly to local rule-based analyzer below
+      }
+
       const tracked = [];
       let addedReqs = 0, addedConflicts = 0, addedQuestions = 0;
 
@@ -479,9 +625,9 @@
       });
 
       // Conflict detection: Budget, Timeline, and Boolean polarity
-      const seenConf = new Set(project.conflicts.map(c => c.title + '|' + c.statementA + '|' + c.statementB));
       const moneyMentions = [];
       const durMentions = [];
+      const dateMentions = [];
       tracked.forEach(item => {
         const s = item.stmt;
         if (/(budget|cost|price|cap|total)/i.test(s)) {
@@ -492,13 +638,19 @@
             moneyMentions.push({ v, item });
           }
         }
-        if (/(deadline|timeline|launch|deliver|complete|within|schedule)/i.test(s)) {
+        if (/(deadline|timeline|launch|deliver|complete|within|schedule|target|date)/i.test(s)) {
           const m = s.match(/\b(\d+)\s*(days?|weeks?|months?)\b/i);
           if (m) {
             const n = parseFloat(m[1]);
             const u = m[2].toLowerCase().replace(/s$/, '');
             const days = n * (u === 'month' ? 30 : u === 'week' ? 7 : 1);
             durMentions.push({ days, raw: m[0], item });
+          }
+          const dm = s.match(/\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?\b|\b\d{4}-\d{2}-\d{2}\b/i);
+          if (dm) {
+            const cleanedDate = dm[0].replace(/(\d+)(?:st|nd|rd|th)/i, '$1');
+            const ts = Date.parse(cleanedDate);
+            if (!isNaN(ts)) dateMentions.push({ ts, raw: dm[0], item });
           }
         }
       });
@@ -551,6 +703,30 @@
         }
       }
 
+      for (let i = 0; i < dateMentions.length; i++) {
+        for (let j = i + 1; j < dateMentions.length; j++) {
+          const a = dateMentions[i], b = dateMentions[j];
+          if (Math.abs(a.ts - b.ts) >= 7 * 86400000 && a.item.stmt !== b.item.stmt) {
+            const key = 'Conflicting Delivery Timeline|' + a.item.stmt + '|' + b.item.stmt;
+            if (!seenConf.has(key)) {
+              seenConf.add(key);
+              project.conflicts.push({
+                id: uid('conf'),
+                title: 'Conflicting Delivery Timeline',
+                statementA: a.item.stmt, sourceA: a.item.chunk.docName, locationA: a.item.chunk.loc,
+                statementB: b.item.stmt, sourceB: b.item.chunk.docName, locationB: b.item.chunk.loc,
+                explanation: `Conflicting delivery dates found (${a.raw} vs ${b.raw}).`,
+                severity: 'high',
+                resolutionStatus: 'open',
+                resolutionNote: '',
+                createdAt: nowIso()
+              });
+              addedConflicts++;
+            }
+          }
+        }
+      }
+
       ['offline', 'mobile app', 'sso', 'multi-tenant', 'on-premise', 'stripe'].forEach(kw => {
         let pos = null, neg = null;
         tracked.forEach(item => {
@@ -582,61 +758,17 @@
         }
       });
 
-      // Step 3: Auto-triage detected conflicts so workflow flows smoothly while preserving full audit visibility
-      project.conflicts.forEach(c => {
-        if (c.resolutionStatus === 'open') {
-          c.resolutionStatus = 'resolved';
-          c.resolutionNote = 'Auto-triaged: prioritized latest stakeholder update; confirm with client before final sign-off.';
-        }
-      });
-
       // Revenue is entered manually by the user in Step 3 (Scope & Revenue) — no synthetic values.
-
-      // Auto-draft initial responses for open clarifications so step 4 completes cleanly
-      project.questions.forEach(q => {
-        if (q.status === 'open') {
-          q.responses.push({
-            id: uid('resp'),
-            responderName: 'ClarityFlow Assistant',
-            responseText: 'Drafted clarification sent to client review queue with recommended measurable acceptance criteria.',
-            createdAt: nowIso()
-          });
-          q.status = 'answered';
-        }
-      });
-
-      // Step 5: Auto-lock Draft Scope Baseline v1 if none exists yet
-      if (project.baselines.length === 0 && project.requirements.length > 0) {
-        const b = {
-          id: uid('base'),
-          versionNumber: 1,
-          label: 'Auto-Generated Scope Baseline v1',
-          approvedByName: currentUser().fullName,
-          notes: 'Locked automatically after full 6-stage ClarityFlow analysis; ready for client review and handoff.',
-          openQuestionsCount: project.questions.filter(q => q.status === 'open').length,
-          requirements: project.requirements.map(r => ({ code: r.code, title: r.title, description: r.description, status: r.status, includedInScope: r.status === 'confirmed' })),
-          createdAt: nowIso()
-        };
-        project.baselines.unshift(b);
-        project.decisions.unshift({
-          id: uid('dec'),
-          title: 'Approved Scope Baseline v1: Auto-Generated Scope Baseline v1',
-          outcome: 'approved',
-          decidedByName: currentUser().fullName,
-          comments: b.notes,
-          createdAt: nowIso()
-        });
-        addActivity(project, 'baseline.created', 'scope_baseline', 'Auto-locked immutable Scope Baseline v1');
-      }
+      // Conflicts and clarification questions remain open until reviewed/resolved by the user.
 
       project.latestAnalysis = {
-        mode: 'local_rule_based_engine',
-        summary: `ClarityFlow completed all 6 stages across ${chunks.length} source(s): extracted ${addedReqs} requirements, triaged ${addedConflicts} conflict(s), drafted ${addedQuestions} clarification(s), estimated revenue, and locked Scope Baseline v1.`,
+        mode: 'local_fallback',
+        summary: `ClarityFlow analyzed ${chunks.length} source(s) offline: extracted ${addedReqs} requirements, flagged ${addedConflicts} conflict(s), and generated ${addedQuestions} clarification question(s).`,
         ranAt: nowIso()
       };
-      project.status = 'scope_approved';
-      project.workflowStage = 'handoff_ready';
-      addActivity(project, 'analysis.completed', 'analysis', `Completed full 6-stage pipeline (${addedReqs} reqs, ${addedConflicts} conflicts, baseline locked)`);
+      project.status = 'in_review';
+      project.workflowStage = 'in_review';
+      addActivity(project, 'analysis.completed', 'analysis', `Completed requirements analysis (${addedReqs} reqs, ${addedConflicts} conflicts, ${addedQuestions} questions)`);
 
       // Advance to the immediate next step (Step 2: Audit Requirements) so user walks cleanly step-by-step
       state.activeTab = 'requirements';
@@ -677,6 +809,53 @@
         return { classification: 'potential_scope_change', reasoning: 'Partial overlap suggests extending existing baseline requirements. Share effort impact for approval.', effortHours, risk: 'medium' };
       }
       return { classification: 'out_of_scope', reasoning: 'Net-new capability not covered in the approved baseline. Never auto-rejected; review impact with client.', effortHours, risk: 'high' };
+    }
+
+    async function runScopeCheckApi(project, title, description) {
+      let confirmedReqs = (project.requirements || [])
+        .filter(r => r.status === 'confirmed')
+        .map(r => ((r.title || '') + ': ' + (r.description || '')).trim())
+        .filter(Boolean);
+      if (confirmedReqs.length === 0 && project.baselines && project.baselines[0]) {
+        confirmedReqs = (project.baselines[0].requirements || [])
+          .filter(r => r.includedInScope)
+          .map(r => ((r.title || '') + ': ' + (r.description || '')).trim())
+          .filter(Boolean);
+      }
+      const hourlyRate = Number(project.hourlyRate) || 100;
+      try {
+        const resp = await fetch('/api/v1/scope-check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            project_name: project.name,
+            confirmed_requirements: confirmedReqs,
+            new_request: description || title,
+            hourly_rate: hourlyRate
+          })
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+        const effortHours = Number(data.estimated_hours) || 0;
+        const estimatedAddonCost = Number(data.estimated_addon_cost != null ? data.estimated_addon_cost : (data.estimated_cost != null ? data.estimated_cost : effortHours * hourlyRate));
+        return {
+          classification: data.classification || 'out_of_scope',
+          reasoning: data.reasoning || 'Evaluated against confirmed project requirements.',
+          effortHours,
+          estimatedAddonCost,
+          risk: data.risk || 'medium'
+        };
+      } catch (_err) {
+        const localRes = evaluateScopeCreep(project, title, description);
+        const classification = localRes.classification === 'requires_clarification' ? 'out_of_scope' : localRes.classification;
+        return {
+          classification,
+          reasoning: localRes.reasoning,
+          effortHours: localRes.effortHours,
+          estimatedAddonCost: localRes.effortHours * hourlyRate,
+          risk: localRes.risk
+        };
+      }
     }
 
     // -------------------- EXPORTS --------------------
@@ -1069,9 +1248,21 @@
       }
     }
 
+    function formatGroupedTotals(projects, amountFn) {
+      const byCur = {};
+      projects.forEach(p => {
+        const cur = (p.currency || 'USD').toUpperCase();
+        const val = Number(amountFn(p)) || 0;
+        byCur[cur] = (byCur[cur] || 0) + val;
+      });
+      const entries = Object.entries(byCur).filter(([, v]) => v > 0);
+      if (entries.length === 0) return fmtCurrency(0, 'USD');
+      return entries.map(([cur, val]) => fmtCurrency(val, cur)).join(' · ');
+    }
+
     function renderAppShell(contentHtml) {
       const u = currentUser();
-      const totalRev = visibleProjects().reduce((s, p) => s + computeProjectRevenue(p), 0);
+      const totalRevStr = formatGroupedTotals(visibleProjects(), p => computeProjectRevenue(p));
       const navMain = [
         ['dashboard', 'Dashboard', 'layout-dashboard'],
         ['new_project', 'New Project', 'folder-plus'],
@@ -1141,7 +1332,7 @@
               <div class="flex items-center gap-2.5">
                 <div class="hidden md:inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
                   <i data-lucide="trending-up" class="h-3.5 w-3.5 text-emerald-600"></i>
-                  <span>Est. Revenue: ${fmtCurrency(totalRev)}</span>
+                  <span>Est. Revenue: ${esc(totalRevStr)}</span>
                 </div>
                 <button type="button" data-nav="new_project" class="btn-primary text-xs sm:text-sm">
                   <i data-lucide="plus" class="h-4 w-4"></i> New Project
@@ -1239,68 +1430,6 @@
       return Math.max(8, Math.min(100, Math.round(reqRatio * 88 - penalty + baselineBonus)));
     }
 
-    function renderChaosToClarityStrip() {
-      return `
-        <div class="hero-mesh anim-enter relative overflow-hidden rounded-xl border border-slate-800 p-5 text-white shadow-lg sm:p-6">
-          <div class="flex flex-wrap items-center justify-between gap-4">
-            <div class="max-w-xl">
-              <div class="inline-flex items-center gap-2 rounded-full border border-blue-400/30 bg-blue-500/15 px-3 py-1 text-xs font-medium text-blue-200">
-                <span class="pulse-dot text-blue-400"></span>
-                <span>AI Requirements Engineering Pipeline</span>
-              </div>
-              <h2 class="mt-2.5 text-lg font-bold tracking-tight sm:text-xl">From Fragmented Client Chaos to Verified, Traceable Scope</h2>
-              <p class="mt-1 text-xs leading-relaxed text-slate-300 sm:text-sm">Ingest messy emails, WhatsApp notes, briefs, and docs — automatically extract verbatim evidence, flag cross-document contradictions, and lock immutable baselines.</p>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <button type="button" id="btn-load-demo" class="inline-flex items-center gap-2 rounded-lg border border-blue-300/30 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur transition hover:bg-white/20 hover:-translate-y-0.5 cursor-pointer">
-                <i data-lucide="play" class="h-4 w-4 text-teal-300"></i> Run Interactive Demo Case
-              </button>
-              <button type="button" data-nav="new_project" class="btn-primary text-xs sm:text-sm">
-                <i data-lucide="plus" class="h-4 w-4"></i> New Project
-              </button>
-            </div>
-          </div>
-
-          <div class="mt-5 grid items-center gap-3 md:grid-cols-11">
-            <div class="md:col-span-4 grid grid-cols-2 gap-2">
-              <div class="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs backdrop-blur-sm"><span class="font-semibold text-amber-300">Emails</span><p class="text-[11px] text-slate-300">Conflicting budgets</p></div>
-              <div class="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs backdrop-blur-sm"><span class="font-semibold text-emerald-300">WhatsApp</span><p class="text-[11px] text-slate-300">Ad-hoc scope asks</p></div>
-              <div class="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs backdrop-blur-sm"><span class="font-semibold text-sky-300">Docs &amp; Specs</span><p class="text-[11px] text-slate-300">Vague criteria</p></div>
-              <div class="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs backdrop-blur-sm"><span class="font-semibold text-rose-300">Meeting Notes</span><p class="text-[11px] text-slate-300">Hidden assumptions</p></div>
-            </div>
-
-            <div class="hidden md:flex md:col-span-1 justify-center">
-              <svg viewBox="0 0 60 24" class="h-6 w-14 text-blue-400" fill="none">
-                <path d="M2 12 H52" stroke="currentColor" stroke-width="2" class="svg-dash-flow"/>
-                <path d="M46 6 L54 12 L46 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </div>
-
-            <div class="md:col-span-2 flex flex-col items-center justify-center rounded-xl border border-blue-400/40 bg-blue-600/25 px-3 py-3 text-center shadow-inner">
-              <div class="relative flex h-10 w-10 items-center justify-center">
-                <span class="anim-spin-slow absolute inset-0 rounded-full border-2 border-dashed border-blue-300/70"></span>
-                <i data-lucide="cpu" class="h-5 w-5 text-white"></i>
-              </div>
-              <p class="mt-1.5 text-xs font-bold tracking-wide text-white">ClarityFlow</p>
-              <p class="text-[10px] text-blue-200">Evidence + Conflict AI</p>
-            </div>
-
-            <div class="hidden md:flex md:col-span-1 justify-center">
-              <svg viewBox="0 0 60 24" class="h-6 w-14 text-emerald-400" fill="none">
-                <path d="M2 12 H52" stroke="currentColor" stroke-width="2" class="svg-dash-flow"/>
-                <path d="M46 6 L54 12 L46 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </div>
-
-            <div class="md:col-span-3 space-y-1.5 text-xs">
-              <div class="flex items-center gap-2 rounded-md border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-1.5 text-emerald-100"><i data-lucide="check-circle-2" class="h-3.5 w-3.5 text-emerald-400 shrink-0"></i> Evidence-Backed Reqs</div>
-              <div class="flex items-center gap-2 rounded-md border border-amber-400/25 bg-amber-500/10 px-2.5 py-1.5 text-amber-100"><i data-lucide="alert-triangle" class="h-3.5 w-3.5 text-amber-400 shrink-0"></i> Contradiction Alerts</div>
-              <div class="flex items-center gap-2 rounded-md border border-blue-400/25 bg-blue-500/10 px-2.5 py-1.5 text-blue-100"><i data-lucide="lock" class="h-3.5 w-3.5 text-blue-300 shrink-0"></i> Locked Scope &amp; Handoff</div>
-            </div>
-          </div>
-        </div>`;
-    }
-
     function runAnimatedAnalysisPipeline(p) {
       const hasSources = (p.documents && p.documents.length > 0) || (p.writtenRequest && p.writtenRequest.trim().length > 0);
       if (!hasSources) {
@@ -1317,7 +1446,7 @@
       ];
       const root = document.getElementById('modal-root');
       root.innerHTML = `
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+        <div class="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
           <div class="anim-modal w-full max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-2xl">
             <div class="flex items-center gap-3">
               <div class="relative flex h-10 w-10 items-center justify-center rounded-lg bg-brand-50 text-brand-700">
@@ -1364,9 +1493,12 @@
           setTimeout(tick, 380);
         } else {
           if (bar) bar.style.width = '100%';
-          setTimeout(() => {
-            closeModal();
-            runProjectAnalysis(p);
+          setTimeout(async () => {
+            try {
+              await runProjectAnalysis(p);
+            } finally {
+              closeModal();
+            }
           }, 260);
         }
       };
@@ -1446,33 +1578,19 @@
       setTimeout(() => runAnimatedAnalysisPipeline(demoProj), 180);
     }
 
-    function animateCounters() {
-      document.querySelectorAll('[data-count-to]').forEach(el => {
-        const target = parseInt(el.getAttribute('data-count-to'), 10);
-        if (isNaN(target) || target === 0) { el.textContent = isNaN(target) ? '0' : String(target); return; }
-        const start = performance.now();
-        const dur = 520;
-        const step = (now) => {
-          const t = Math.min(1, (now - start) / dur);
-          const eased = 1 - Math.pow(1 - t, 3);
-          el.textContent = String(Math.round(target * eased));
-          if (t < 1) requestAnimationFrame(step);
-        };
-        requestAnimationFrame(step);
-      });
-      document.querySelectorAll('[data-count-currency]').forEach(el => {
-        const target = parseInt(el.getAttribute('data-count-currency'), 10);
-        if (isNaN(target) || target === 0) { el.textContent = '$0'; return; }
-        const start = performance.now();
-        const dur = 640;
-        const step = (now) => {
-          const t = Math.min(1, (now - start) / dur);
-          const eased = 1 - Math.pow(1 - t, 3);
-          el.textContent = '$' + Math.round(target * eased).toLocaleString();
-          if (t < 1) requestAnimationFrame(step);
-        };
-        requestAnimationFrame(step);
-      });
+    function renderDashboardProjectRows(filtered) {
+      if (filtered.length === 0) {
+        return '<tr><td colspan="6" class="px-4 py-6 text-center text-sm text-slate-500">No projects match your search or status filter.</td></tr>';
+      }
+      return filtered.map(p => `
+        <tr class="hover:bg-slate-50/80 transition">
+          <td class="px-4 py-3 font-medium text-slate-900">${esc(p.name)}</td>
+          <td class="px-4 py-3 text-slate-600">${esc(p.clientName)}</td>
+          <td class="px-4 py-3">${badge(p.status)}</td>
+          <td class="px-4 py-3 font-semibold text-emerald-700">${fmtCurrency(computeProjectRevenue(p), p.currency)}</td>
+          <td class="px-4 py-3 text-slate-600">${p.requirements.filter(r => r.status === 'confirmed').length} confirmed / ${p.requirements.length} total</td>
+          <td class="px-4 py-3 text-right"><button type="button" data-open-project="${p.id}" class="font-medium text-brand-700 hover:underline">Open &rarr;</button></td>
+        </tr>`).join('');
     }
 
     function renderDashboard() {
@@ -1489,14 +1607,20 @@
         return ms && mq;
       });
 
-      const totalRevenue = projects.reduce((s, p) => s + computeProjectRevenue(p), 0);
-      const totalBudgeted = projects.reduce((s, p) => s + (Number(p.budget) || 0), 0);
+      const totalRevenueStr = formatGroupedTotals(projects, p => computeProjectRevenue(p));
+      const totalBudgetedStr = formatGroupedTotals(projects, p => Number(p.budget) || 0);
       const totalEstHours = projects.reduce((s, p) => s + computeProjectHours(p), 0);
-      const totalChangeUpside = projects.reduce((s, p) => s + (p.changeRequests || []).reduce((c, cr) => c + ((Number(cr.effortHours) || 0) * (Number(p.hourlyRate) || 110)), 0), 0);
-      const avgProjectValue = projects.length > 0 ? Math.round(totalRevenue / projects.length) : 0;
+      const changeUpsideRaw = projects.reduce((s, p) => s + (p.changeRequests || []).reduce((c, cr) => c + ((Number(cr.effortHours) || 0) * (Number(p.hourlyRate) || 110)), 0), 0);
+      const totalChangeUpsideStr = formatGroupedTotals(projects, p => (p.changeRequests || []).reduce((c, cr) => c + ((Number(cr.effortHours) || 0) * (Number(p.hourlyRate) || 110)), 0));
+      const distinctCurrencies = [...new Set(projects.map(p => (p.currency || 'USD').toUpperCase()))];
+      const avgProjectValueStr = projects.length === 0
+        ? fmtCurrency(0, 'USD')
+        : distinctCurrencies.length === 1
+          ? fmtCurrency(Math.round(projects.reduce((s, p) => s + computeProjectRevenue(p), 0) / projects.length), distinctCurrencies[0])
+          : 'Multi-currency';
 
       const metrics = [
-        { label: 'Estimated Revenue', value: totalRevenue, currency: true, icon: 'dollar-sign', tone: 'bg-emerald-50 text-emerald-700 border-emerald-200', highlight: true },
+        { label: 'Estimated Revenue', value: totalRevenueStr, formatted: true, icon: 'dollar-sign', tone: 'bg-emerald-50 text-emerald-700 border-emerald-200', highlight: true },
         { label: 'Total Projects', value: projects.length, icon: 'folder-kanban', tone: 'bg-blue-50 text-brand-700 border-blue-200' },
         { label: 'Active Projects', value: projects.filter(p => p.status !== 'completed').length, icon: 'activity', tone: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
         { label: 'Unresolved Reqs', value: totalReqsUnresolved, icon: 'alert-circle', tone: 'bg-amber-50 text-amber-700 border-amber-200' },
@@ -1514,7 +1638,7 @@
       return `
         <div class="space-y-6">
           <div class="card anim-enter overflow-hidden border-slate-200 shadow-sm">
-            
+
             <div class="grid gap-6 p-5 lg:grid-cols-12 lg:p-6">
               <div class="flex flex-col justify-between lg:col-span-7">
                 <div>
@@ -1523,7 +1647,7 @@
                     <span>Live Revenue &amp; Project Overview</span>
                   </div>
                   <div class="mt-3 flex flex-wrap items-baseline gap-3">
-                    <p class="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl" data-count-currency="${totalRevenue}">${fmtCurrency(totalRevenue)}</p>
+                    <p class="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">${esc(totalRevenueStr)}</p>
                     <span class="text-sm font-medium text-emerald-700">Estimated Project Revenue</span>
                   </div>
                   <p class="mt-1.5 text-sm text-slate-600">Real-time financial and delivery dashboard calculated from extracted client requirements, effort hours, budgets, and scope changes.</p>
@@ -1532,7 +1656,7 @@
                 <div class="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div class="rounded-lg border border-slate-200/80 bg-slate-50/70 p-3">
                     <p class="text-[11px] font-medium text-slate-500">Client Budgeted</p>
-                    <p class="mt-0.5 text-base font-bold text-slate-900">${fmtCurrency(totalBudgeted)}</p>
+                    <p class="mt-0.5 text-base font-bold text-slate-900">${esc(totalBudgetedStr)}</p>
                   </div>
                   <div class="rounded-lg border border-slate-200/80 bg-slate-50/70 p-3">
                     <p class="text-[11px] font-medium text-slate-500">Estimated Effort</p>
@@ -1551,7 +1675,7 @@
                 <div class="mt-5 flex flex-wrap items-center gap-2.5">
                   <button type="button" data-nav="new_project" class="btn-primary text-xs sm:text-sm"><i data-lucide="plus" class="h-4 w-4"></i> Create New Project</button>
                   <button type="button" id="btn-load-demo" class="btn-secondary text-xs sm:text-sm"><i data-lucide="play-circle" class="h-4 w-4 text-brand-700"></i> Load Sample Project</button>
-                  ${totalChangeUpside > 0 ? `<span class="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 border border-emerald-200">+${fmtCurrency(totalChangeUpside)} scope upside</span>` : ''}
+                  ${changeUpsideRaw > 0 ? `<span class="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 border border-emerald-200">+${esc(totalChangeUpsideStr)} scope upside</span>` : ''}
                 </div>
               </div>
 
@@ -1561,7 +1685,7 @@
                     <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700">Project Revenue &amp; Budget Chart</h2>
                     <p class="text-[11px] text-slate-500">Estimated revenue vs. client budget per project</p>
                   </div>
-                  <span class="rounded bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 border border-slate-200">Avg ${fmtCurrency(avgProjectValue)}</span>
+                  <span class="rounded bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 border border-slate-200">Avg ${esc(avgProjectValueStr)}</span>
                 </div>
                 ${projects.length === 0 ? `
                   <div class="flex h-44 flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white/80 p-4 text-center">
@@ -1583,7 +1707,7 @@
                     <i data-lucide="${m.icon}" class="h-3.5 w-3.5"></i>
                   </span>
                 </div>
-                <p class="mt-2 text-2xl font-bold tracking-tight ${m.highlight ? 'text-emerald-700' : 'text-slate-900'}" ${m.currency ? `data-count-currency="${m.value}"` : `data-count-to="${m.value}"`}>${m.currency ? fmtCurrency(m.value) : m.value}</p>
+                <p class="mt-2 ${m.formatted && String(m.value).includes('·') ? 'text-lg' : 'text-2xl'} font-bold tracking-tight ${m.highlight ? 'text-emerald-700' : 'text-slate-900'}">${m.formatted ? esc(m.value) : m.value}</p>
               </div>`).join('')}
           </div>
 
@@ -1611,16 +1735,8 @@
                   <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
                     <tr><th class="px-4 py-3">Project</th><th class="px-4 py-3">Client</th><th class="px-4 py-3">Status</th><th class="px-4 py-3">Est. Revenue</th><th class="px-4 py-3">Requirements</th><th class="px-4 py-3 text-right">Workspace</th></tr>
                   </thead>
-                  <tbody class="divide-y divide-slate-100">
-                    ${filtered.map(p => `
-                      <tr class="hover:bg-slate-50/80 transition">
-                        <td class="px-4 py-3 font-medium text-slate-900">${esc(p.name)}</td>
-                        <td class="px-4 py-3 text-slate-600">${esc(p.clientName)}</td>
-                        <td class="px-4 py-3">${badge(p.status)}</td>
-                        <td class="px-4 py-3 font-semibold text-emerald-700">${fmtCurrency(computeProjectRevenue(p), p.currency)}</td>
-                        <td class="px-4 py-3 text-slate-600">${p.requirements.filter(r => r.status === 'confirmed').length} confirmed / ${p.requirements.length} total</td>
-                        <td class="px-4 py-3 text-right"><button type="button" data-open-project="${p.id}" class="font-medium text-brand-700 hover:underline">Open &rarr;</button></td>
-                      </tr>`).join('')}
+                  <tbody id="dashboard-projects-tbody" class="divide-y divide-slate-100">
+                    ${renderDashboardProjectRows(filtered)}
                   </tbody>
                 </table>
               </div>
@@ -1663,7 +1779,7 @@
                   <input id="currency-search-input" type="text" autocomplete="off" class="input-field" value="USD — US Dollar (United States)" placeholder="Search country or currency..." />
                   <button type="button" id="currency-search-btn" class="btn-secondary px-3 shrink-0" title="Search currencies"><i data-lucide="search" class="h-4 w-4"></i></button>
                 </div>
-                <div id="currency-dropdown" class="hidden absolute left-0 right-0 top-full z-30 mt-1 max-h-56 overflow-y-auto rounded-lg border border-zinc-200 bg-white shadow-lg divide-y divide-zinc-100"></div>
+                <div id="currency-dropdown" class="hidden absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-lg border border-zinc-200 bg-white shadow-lg divide-y divide-zinc-100"></div>
               </div>
             </div>
             <div><label class="mb-1 block text-sm font-medium text-slate-700">Initial Written Client Request (Optional)</label><textarea rows="5" name="writtenRequest" class="input-field" placeholder="Paste client emails, WhatsApp notes, or meeting transcripts here..."></textarea></div>
@@ -1775,7 +1891,16 @@
               `}
             </div>
 
-            ${p.documents.length === 0 ? '<div class="card p-5 text-center text-sm text-slate-500">No files or text added yet. Upload a file or click Add Text above to run requirements analysis.</div>' : `
+            ${(p.writtenRequest && p.writtenRequest.trim()) ? `
+              <div class="card border-brand-200 bg-brand-50/30 p-4 space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="text-sm font-semibold text-slate-900 flex items-center gap-2"><i data-lucide="message-square-text" class="h-4 w-4 text-brand-700"></i> Initial Written Client Request</h3>
+                  <span class="rounded-full border border-brand-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-brand-700">Included in Analysis</span>
+                </div>
+                <p class="whitespace-pre-wrap rounded-md border border-slate-200/80 bg-white p-3 text-xs leading-relaxed text-slate-700">${esc(p.writtenRequest.trim())}</p>
+              </div>` : ''}
+
+            ${p.documents.length === 0 && !(p.writtenRequest && p.writtenRequest.trim()) ? '<div class="card p-5 text-center text-sm text-slate-500">No files or text added yet. Upload a file or click Add Text above to run requirements analysis.</div>' : p.documents.length === 0 ? '' : `
               <div class="card p-4 space-y-2.5">
                 <div class="flex items-center justify-between">
                   <h3 class="text-sm font-semibold text-slate-900">Uploaded Files (${p.documents.length})</h3>
@@ -1808,7 +1933,7 @@
           <div class="card border-amber-200 bg-amber-50/50 p-4 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <p class="text-xs font-semibold uppercase tracking-wide text-amber-800 flex items-center gap-1.5"><i data-lucide="alert-triangle" class="h-3.5 w-3.5"></i> ${p.conflicts.length} Cross-Document Contradiction${p.conflicts.length > 1 ? 's' : ''} Flagged</p>
-              <span class="text-[11px] font-medium text-amber-700">Auto-triaged using latest stakeholder update</span>
+              <button type="button" data-tab="conflicts" class="text-[11px] font-semibold text-amber-800 underline hover:text-amber-900 cursor-pointer">Review in Conflicts &rarr;</button>
             </div>
             <div class="grid gap-2 md:grid-cols-2">
               ${p.conflicts.map(c => `<div class="rounded-md border border-amber-200/80 bg-white p-2.5 text-xs"><p class="font-semibold text-zinc-900">${esc(c.title)}</p><p class="mt-0.5 text-zinc-600">${esc(c.explanation)}</p></div>`).join('')}
@@ -1845,7 +1970,12 @@
                             ${r.status === 'unclear' ? `<button type="button" data-rewrite-req="${r.id}" class="inline-flex items-center gap-1 rounded border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800 hover:bg-teal-100 transition cursor-pointer">Make Measurable</button>` : ''}
                           </div>
                         </td>
-                        <td class="px-4 py-3 whitespace-nowrap">${badge(r.status)}</td>
+                        <td class="px-4 py-3 whitespace-nowrap">
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            ${badge(r.status)}
+                            ${r.auto_downgraded ? '<span class="inline-flex items-center rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Auto-downgraded</span>' : ''}
+                          </div>
+                        </td>
                         <td class="px-4 py-3 whitespace-nowrap">
                           <select data-change-req-status="${r.id}" class="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs">
                             ${['confirmed', 'unclear', 'missing', 'proposed_assumption', 'not_applicable'].map(s => `<option value="${s}" ${r.status === s ? 'selected' : ''}>${s.replace(/_/g, ' ')}</option>`).join('')}
@@ -1903,7 +2033,7 @@
           <div class="space-y-5">
             <div class="card p-6 space-y-4">
               <h2 class="text-base font-bold text-slate-900">Project Brief — ${esc(p.name)}</h2>
-              <p class="text-sm text-slate-600">${esc(p.description || 'No description entered.')}</p>
+              <p class="text-sm text-slate-600 whitespace-pre-wrap">${esc(p.brief || p.description || 'No description entered.')}</p>
               <div class="grid gap-4 md:grid-cols-2">
                 <div><h3 class="text-xs font-semibold uppercase text-slate-500">Confirmed Scope (${conf.length})</h3><ul class="mt-2 space-y-1 text-sm">${conf.map(r => `<li><span class="font-mono text-xs text-brand-700 mr-1.5">${esc(r.code)}</span>${esc(r.title)}</li>`).join('') || '<li class="text-slate-400">None yet.</li>'}</ul></div>
                 <div><h3 class="text-xs font-semibold uppercase text-slate-500">Unresolved / Missing (${unres.length})</h3><ul class="mt-2 space-y-1 text-sm">${unres.map(r => `<li><span class="font-mono text-xs text-amber-700 mr-1.5">${esc(r.code)}</span>${esc(r.title)}</li>`).join('') || '<li class="text-slate-400">None.</li>'}</ul></div>
@@ -1971,7 +2101,7 @@
                           <span class="font-semibold text-zinc-900">${esc(cr.title)}</span>
                           ${badge(cr.classification)}
                         </div>
-                        <p class="mt-0.5 text-zinc-600">${esc(cr.reasoning)} · Add-on Estimate: <strong>+${cr.effortHours} hrs (${fmtCurrency(cr.effortHours * (Number(p.hourlyRate) || 100), p.currency)})</strong></p>
+                        <p class="mt-0.5 text-zinc-600">${esc(cr.reasoning)} · Add-on Estimate: <strong>+${cr.effortHours} hrs (${fmtCurrency(cr.estimatedAddonCost != null ? cr.estimatedAddonCost : cr.effortHours * (Number(p.hourlyRate) || 100), p.currency)})</strong></p>
                       </div>
                       <button type="button" data-copy-cr="${cr.id}" class="btn-secondary px-2.5 py-1 text-[11px] shrink-0">Copy Change Note</button>
                     </div>`).join('')}
@@ -1992,7 +2122,7 @@
               <div class="card p-5 space-y-2.5">
                 <div class="flex flex-wrap justify-between gap-2"><h3 class="text-sm font-semibold">${esc(cr.title)}</h3><div class="flex gap-1.5">${badge(cr.classification)} ${badge(cr.status)}</div></div>
                 <p class="text-sm text-slate-600">${esc(cr.description)}</p>
-                <p class="text-xs text-slate-500">${esc(cr.reasoning)} · Estimated Impact: <strong>${cr.effortHours}h</strong> (Risk: ${esc(cr.risk)})</p>
+                <p class="text-xs text-slate-500">${esc(cr.reasoning)} · Estimated Impact: <strong>${cr.effortHours}h</strong> (${fmtCurrency(cr.estimatedAddonCost != null ? cr.estimatedAddonCost : cr.effortHours * (Number(p.hourlyRate) || 100), p.currency)}, Risk: ${esc(cr.risk)})</p>
                 <div class="flex gap-2">
                   <button type="button" data-review-change="${cr.id}" data-status="approved" class="btn-primary text-xs">Approve</button>
                   <button type="button" data-review-change="${cr.id}" data-status="deferred" class="btn-secondary text-xs">Defer</button>
@@ -2104,7 +2234,7 @@
                 </div>
               </div>
               <div class="flex justify-center pt-1">
-                <button type="submit" class="btn-primary px-6 py-2.5"><i data-lucide="download" class="h-4 w-4"></i> Export &amp; Go to Dashboard</button>
+                <button type="submit" class="btn-primary px-6 py-2.5"><i data-lucide="download" class="h-4 w-4"></i> Export Handoff Package</button>
               </div>
             </form>
             <div class="card divide-y divide-slate-100">
@@ -2123,6 +2253,18 @@
         { tab: 'baseline', num: 3, label: 'Scope & Revenue', done: (p.manualRevenue != null && p.manualRevenue !== '') || p.baselines.length > 0 },
         { tab: 'handoff', num: 4, label: 'Export Handoff', done: (p.reports || []).length > 0 }
       ];
+      const secondaryTabs = [
+        ['conflicts', 'Conflicts', openConfCount],
+        ['clarifications', 'Clarifications', openQCount],
+        ['brief', 'Project Brief', 0],
+        ['changes', 'Change Requests', 0],
+        ['estimation', 'Estimation', 0],
+        ['verification', 'Delivery & Assets', 0],
+        ['decisions', 'Client Decisions', 0],
+        ['activity', 'Activity', 0]
+      ];
+      const activeTabObj = tabs.find(([id]) => id === state.activeTab);
+      const activeTabLabel = activeTabObj ? activeTabObj[1] : 'Overview';
       const nextStepMap = {
         overview: { tab: 'documents', label: 'Next: Upload & Analyze' },
         requirements: { tab: 'baseline', label: 'Next: Scope & Revenue' }
@@ -2145,6 +2287,9 @@
               <div class="mt-1 flex flex-wrap items-center gap-2">
                 <h1 class="text-xl font-bold text-slate-900">${esc(p.name)}</h1>
                 ${badge(p.status)}
+                ${p.latestAnalysis ? (p.latestAnalysis.mode === 'live_llm_with_guardrail'
+                  ? '<span class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 border border-emerald-200">AI Engine: Live LLM + Guardrail</span>'
+                  : '<span class="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800 border border-amber-200">Offline Rule-Based Fallback</span>') : ''}
                 <span class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 border border-emerald-200">Est. Revenue: ${fmtCurrency(computeProjectRevenue(p), p.currency)}</span>
                 ${p.clientSignOff ? `<span class="rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-semibold text-teal-800 border border-teal-200">✓ Signed by ${esc(p.clientSignOff.signerName)}</span>` : ''}
               </div>
@@ -2175,11 +2320,19 @@
             }).join('')}
           </div>
 
+          <div class="flex flex-wrap items-center justify-center gap-1.5">
+            ${secondaryTabs.map(([id, label, count]) => `
+              <button type="button" data-tab="${id}" class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition cursor-pointer ${state.activeTab === id ? 'border-slate-900 bg-slate-900 text-white shadow-sm' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'}">
+                <span>${label}</span>
+                ${count > 0 ? `<span class="rounded-full px-1.5 py-0.2 text-[10px] font-bold ${state.activeTab === id ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'}">${count}</span>` : ''}
+              </button>`).join('')}
+          </div>
+
           <div class="flex flex-wrap items-center justify-center gap-3 py-1">
             ${prevStep
               ? `<button type="button" data-tab="${prevStep.tab}" class="btn-secondary px-4 py-2 text-xs sm:text-sm"><i data-lucide="arrow-left" class="h-3.5 w-3.5"></i> ${esc(prevStep.label)}</button>`
               : `<button type="button" data-nav="dashboard" class="btn-secondary px-4 py-2 text-xs sm:text-sm"><i data-lucide="arrow-left" class="h-3.5 w-3.5"></i> Dashboard</button>`}
-            <span class="text-xs font-medium text-zinc-500 tabular-nums px-2">${curStepIdx >= 0 ? `Step ${curStepIdx + 1} of ${guidedSteps.length}` : 'Overview'}</span>
+            <span class="text-xs font-medium text-zinc-500 tabular-nums px-2">${curStepIdx >= 0 ? `Step ${curStepIdx + 1} of ${guidedSteps.length}` : esc(activeTabLabel)}</span>
             ${nextStep
               ? `<button type="button" data-tab="${nextStep.tab}" class="btn-primary px-5 py-2 text-xs sm:text-sm">${esc(nextStep.label)} <i data-lucide="arrow-right" class="h-3.5 w-3.5"></i></button>`
               : ''}
@@ -2255,15 +2408,16 @@
             data: {
               labels: projs.map(p => p.name.length > 16 ? p.name.slice(0, 15) + '…' : p.name),
               datasets: [
-                { label: 'Est. Revenue ($)', data: projs.map(p => computeProjectRevenue(p)), backgroundColor: '#0f766e', borderRadius: 5 },
-                { label: 'Client Budget ($)', data: projs.map(p => Number(p.budget) || 0), backgroundColor: '#18181b', borderRadius: 5 }
+                { label: 'Est. Revenue', data: projs.map(p => computeProjectRevenue(p)), backgroundColor: '#0f766e', borderRadius: 5 },
+                { label: 'Client Budget', data: projs.map(p => Number(p.budget) || 0), backgroundColor: '#18181b', borderRadius: 5 }
               ]
             },
             options: {
+              animation: false,
               responsive: true,
               maintainAspectRatio: false,
               plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } },
-              scales: { y: { beginAtZero: true, ticks: { font: { size: 10 }, callback: v => '$' + Number(v).toLocaleString() } }, x: { ticks: { font: { size: 10 } } } }
+              scales: { y: { beginAtZero: true, ticks: { font: { size: 10 }, callback: v => Number(v).toLocaleString() } }, x: { ticks: { font: { size: 10 } } } }
             }
           }));
         }
@@ -2282,7 +2436,7 @@
         activeCharts.push(new window.Chart(c1, {
           type: 'bar',
           data: { labels: Object.keys(reqCounts), datasets: [{ label: 'Requirements', data: Object.values(reqCounts), backgroundColor: '#1d4ed8', borderRadius: 4 }] },
-          options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+          options: { animation: false, responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
         }));
       }
       const c2 = document.getElementById('chart-projs');
@@ -2290,12 +2444,18 @@
         activeCharts.push(new window.Chart(c2, {
           type: 'bar',
           data: { labels: Object.keys(projCounts), datasets: [{ label: 'Projects', data: Object.values(projCounts), backgroundColor: '#334155', borderRadius: 4 }] },
-          options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+          options: { animation: false, responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
         }));
       }
     }
 
+    let activeCurrencyOutsideClickHandler = null;
+
     function bindEvents() {
+      if (activeCurrencyOutsideClickHandler) {
+        document.removeEventListener('click', activeCurrencyOutsideClickHandler);
+        activeCurrencyOutsideClickHandler = null;
+      }
       document.querySelectorAll('[data-nav]').forEach(el => {
         el.addEventListener('click', () => navTo(el.getAttribute('data-nav')));
       });
@@ -2307,7 +2467,24 @@
       });
 
       const gSearch = document.getElementById('global-search-input');
-      if (gSearch) gSearch.addEventListener('input', (e) => { state.searchQuery = e.target.value; if (state.view === 'dashboard') render(); });
+      if (gSearch) gSearch.addEventListener('input', (e) => {
+        state.searchQuery = e.target.value;
+        if (state.view === 'dashboard') {
+          const tbody = document.getElementById('dashboard-projects-tbody');
+          if (tbody) {
+            const q = state.searchQuery.trim().toLowerCase();
+            const filtered = visibleProjects().filter(p => {
+              const ms = !state.dashboardFilterStatus || p.status === state.dashboardFilterStatus;
+              const mq = !q || p.name.toLowerCase().includes(q) || p.clientName.toLowerCase().includes(q);
+              return ms && mq;
+            });
+            tbody.innerHTML = renderDashboardProjectRows(filtered);
+            tbody.querySelectorAll('[data-open-project]').forEach(el => {
+              el.addEventListener('click', () => navTo('workspace', { projectId: el.getAttribute('data-open-project'), tab: 'overview' }));
+            });
+          }
+        }
+      });
 
       const dashFilter = document.getElementById('dash-status-filter');
       if (dashFilter) dashFilter.addEventListener('change', (e) => { state.dashboardFilterStatus = e.target.value; render(); });
@@ -2352,7 +2529,8 @@
                 <span class="text-[11px] text-zinc-500 ml-2 truncate">${esc(country)}</span>
               </button>`).join('');
             curDrop.querySelectorAll('[data-pick-currency]').forEach(btn => {
-              btn.addEventListener('click', () => {
+              btn.addEventListener('mousedown', (ev) => {
+                ev.preventDefault();
                 curHidden.value = btn.getAttribute('data-pick-currency');
                 curSearchIn.value = btn.getAttribute('data-pick-label');
                 curDrop.classList.add('hidden');
@@ -2366,13 +2544,20 @@
           renderCurrencyList('');
         });
         curSearchIn.addEventListener('input', () => renderCurrencyList(curSearchIn.value));
+        curSearchIn.addEventListener('blur', () => {
+          curDrop.classList.add('hidden');
+        });
+        curSearchIn.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Escape') curDrop.classList.add('hidden');
+        });
         if (curSearchBtn) curSearchBtn.addEventListener('click', () => {
           curSearchIn.focus();
           renderCurrencyList(curSearchIn.value.includes('—') ? '' : curSearchIn.value);
         });
-        document.addEventListener('click', (ev) => {
+        activeCurrencyOutsideClickHandler = (ev) => {
           if (!curBox.contains(ev.target)) curDrop.classList.add('hidden');
-        });
+        };
+        document.addEventListener('click', activeCurrencyOutsideClickHandler);
       }
 
       // Create Project
@@ -2484,18 +2669,20 @@
         });
 
         const scQuickForm = document.getElementById('scope-creep-quick-form');
-        if (scQuickForm) scQuickForm.addEventListener('submit', (e) => {
+        if (scQuickForm) scQuickForm.addEventListener('submit', async (e) => {
           e.preventDefault();
           const reqTxt = String(new FormData(scQuickForm).get('requestText') || '').trim();
           if (!reqTxt) return;
-          const evalRes = evaluateScopeCreep(p, reqTxt.slice(0, 72), reqTxt);
+          const title = reqTxt.length > 72 ? reqTxt.slice(0, 72) + '...' : reqTxt;
+          const evalRes = await runScopeCheckApi(p, title, reqTxt);
           p.changeRequests.unshift({
             id: uid('cr'),
-            title: reqTxt.length > 72 ? reqTxt.slice(0, 72) + '...' : reqTxt,
+            title,
             description: reqTxt,
-            classification: evalRes.classification === 'requires_clarification' ? 'out_of_scope' : evalRes.classification,
+            classification: evalRes.classification,
             reasoning: evalRes.reasoning,
             effortHours: evalRes.effortHours,
+            estimatedAddonCost: evalRes.estimatedAddonCost,
             risk: evalRes.risk,
             status: 'pending_review',
             createdAt: nowIso()
@@ -2507,7 +2694,7 @@
         document.querySelectorAll('[data-copy-cr]').forEach(btn => btn.addEventListener('click', () => {
           const cr = (p.changeRequests || []).find(x => x.id === btn.getAttribute('data-copy-cr'));
           if (!cr) return;
-          const addCost = fmtCurrency(cr.effortHours * (Number(p.hourlyRate) || 100), p.currency);
+          const addCost = fmtCurrency(cr.estimatedAddonCost != null ? cr.estimatedAddonCost : cr.effortHours * (Number(p.hourlyRate) || 100), p.currency);
           const note = `Hi ${p.clientName}, regarding your new request ("${cr.description}"), this falls outside our confirmed scope (${cr.classification.replace(/_/g, ' ')}). Estimated add-on effort: +${cr.effortHours} hrs (${addCost}). Please confirm if you'd like us to include this as a change order.`;
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(note).then(() => toast('Change-order note copied to clipboard!', 'success')).catch(() => toast('Change-order note ready.', 'info'));
@@ -2686,6 +2873,12 @@
             showModal('Mark as Not Applicable',
               `<p class="mb-2 text-xs text-slate-600">Record why <strong>${esc(r.code)}</strong> does not apply:</p><input id="na-reason-in" class="input-field" placeholder="e.g. Deferred to Phase 2 by client" />`,
               `<button type="button" data-close-modal class="btn-secondary">Cancel</button><button type="button" id="confirm-na" class="btn-primary">Save</button>`);
+            const modalRoot = document.getElementById('modal-root');
+            if (modalRoot) {
+              modalRoot.querySelectorAll('[data-close-modal]').forEach(btn => btn.addEventListener('click', () => { closeModal(); render(); }));
+              const bd = document.getElementById('modal-backdrop');
+              if (bd) bd.addEventListener('click', (ev) => { if (ev.target === bd) { closeModal(); render(); } });
+            }
             document.getElementById('confirm-na').addEventListener('click', () => {
               const reason = document.getElementById('na-reason-in').value.trim();
               if (!reason) { toast('A reason is required for Not Applicable.', 'error'); return; }
@@ -2788,12 +2981,23 @@
 
 
         const crForm = document.getElementById('create-change-form');
-        if (crForm) crForm.addEventListener('submit', (e) => {
+        if (crForm) crForm.addEventListener('submit', async (e) => {
           e.preventDefault();
           const fd = new FormData(crForm);
           const title = String(fd.get('title')).trim(), description = String(fd.get('description')).trim();
-          const evalRes = evaluateScopeCreep(p, title, description);
-          p.changeRequests.unshift({ id: uid('cr'), title, description, classification: evalRes.classification, reasoning: evalRes.reasoning, effortHours: evalRes.effortHours, risk: evalRes.risk, status: 'pending_review', createdAt: nowIso() });
+          const evalRes = await runScopeCheckApi(p, title, description);
+          p.changeRequests.unshift({
+            id: uid('cr'),
+            title,
+            description,
+            classification: evalRes.classification,
+            reasoning: evalRes.reasoning,
+            effortHours: evalRes.effortHours,
+            estimatedAddonCost: evalRes.estimatedAddonCost,
+            risk: evalRes.risk,
+            status: 'pending_review',
+            createdAt: nowIso()
+          });
           addActivity(p, 'change_request.created', 'change_request', `Logged "${title}" (${evalRes.classification})`);
           saveState(); toast('Change request analyzed.', 'success'); render();
         });
@@ -2861,7 +3065,6 @@
           e.preventDefault();
           const fd = new FormData(expForm);
           exportProjectReport(p, String(fd.get('reportType')), String(fd.get('format')));
-          navTo('dashboard');
         });
       }
 
@@ -2884,7 +3087,7 @@
 
       const expWsBtn = document.getElementById('btn-export-workspace');
       if (expWsBtn) expWsBtn.addEventListener('click', () => {
-        downloadFile(`clarityflow-workspace-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(state, null, 2), 'application/json');
+        downloadBlob(`clarityflow-workspace-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(state, null, 2), 'application/json');
         toast('Workspace backup downloaded.', 'success');
       });
 
@@ -2952,7 +3155,6 @@
       }
       bindEvents();
       mountCharts();
-      animateCounters();
     }
 
     render();
